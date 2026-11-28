@@ -147,8 +147,10 @@ $('fixBtn').onclick = () => {
 function openSlips(rows) {
   rows = rows.filter(Boolean);
   if (!rows.length) return;
+  state.slipIds = rows.map(r => r.id);
   $('slips').innerHTML = rows.map(r => r.notices ? r.notices.map(n => noticeHtml(r, n)).join('') : slipHtml(r)).join('');
   $('slips').querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => savePdf([b.closest('.slip')]));
+  bindSlipEdit();
   $('slipPdfAll').textContent = `PDFを保存（${$('slips').querySelectorAll('.slip').length}件）`;
   $('slipView').hidden = false; $('shell').hidden = true;
   window.scrollTo(0, 0);
@@ -178,14 +180,60 @@ async function savePdf(els) {
 const fileName = s => String(s).replace(/[\\/:*?"<>|\s]+/g, '');
 const dateJa = d => { const [y, m, dd] = d.split('-'); return `${y}年${Number(m)}月${Number(dd)}日`; };
 
+// ===== 明細の編集（その月・その人だけ。確定した月はできない） =====
+const canEdit = () => state.month && !state.month.fixed;
+function editPanel(r, items, ded, removed) {
+  if (!canEdit() || !items.every(x => x.key)) return '';
+  const row = x => `<tr data-key="${esc(x.key)}" data-name="${esc(x.name)}" data-amount="${x.amount}">
+      <td>${x.fixedName ? esc(x.name) : `<input data-f="name" value="${esc(x.name)}">`}${x.edited ? `<div class="small muted">修正済み（元：${esc(x.orig.item || x.name)} ${yen(x.orig.amount)}）</div>` : ''}</td>
+      <td><input data-f="amount" type="number" inputmode="numeric" value="${x.amount}"></td>
+      <td>${x.fixedName ? '' : '<label class="chk"><input type="checkbox" data-f="del"> 消す</label>'}</td>
+      <td>${x.edited ? '<button class="ghost sm" data-reset>元に戻す</button>' : ''}</td></tr>`;
+  return `<div class="no-print slip-edit" hidden data-pid="${esc(r.id)}">
+    <h3>明細を直す <span class="small muted">（${ymJa(r.ym)}分・この人だけ。保存すると合計と振込額に反映されます）</span></h3>
+    <table class="tbl"><thead><tr><th class="l">項目</th><th>金額</th><th></th><th></th></tr></thead><tbody>${items.map(row).join('')}
+      ${ded.length ? `<tr><td colspan="4" class="l small muted">控除（金額だけ直せます）</td></tr>` + ded.map(row).join('') : ''}</tbody></table>
+    ${removed.length ? `<p class="small muted">消した行：${removed.map(x => `${esc(x.item)} ${yen(x.amount)} <button class="ghost sm" data-restore="${esc(x.key)}">戻す</button>`).join('　')}</p>` : ''}
+    <p class="att-save"><button class="primary" data-save-edit>保存</button><button class="ghost" data-cancel-edit>閉じる</button><span class="small muted" data-edit-msg></span></p>
+  </div>`;
+}
+function bindSlipEdit() {
+  const send = (pid, edits, msgEl) => {
+    msgEl.textContent = '保存中…';
+    api('saveSlipEdits', state.ym, pid, edits).then(() => loadMonth()).then(() => {
+      const ids = state.slipIds || [];
+      openSlips(state.month.rows.filter(r => ids.includes(r.id)));
+    }).catch(e => { if (e.message !== 'auth') msgEl.textContent = e.message; });
+  };
+  $('slips').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const p = b.closest('.slip').querySelector('.slip-edit'); p.hidden = !p.hidden; });
+  $('slips').querySelectorAll('.slip-edit').forEach(panel => {
+    const pid = panel.dataset.pid, msg = panel.querySelector('[data-edit-msg]');
+    panel.querySelector('[data-cancel-edit]').onclick = () => { panel.hidden = true; };
+    panel.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => send(pid, [{ キー: b.closest('tr').dataset.key, reset: true }], msg));
+    panel.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => send(pid, [{ キー: b.dataset.restore, reset: true }], msg));
+    panel.querySelector('[data-save-edit]').onclick = () => {
+      const edits = [];
+      panel.querySelectorAll('tr[data-key]').forEach(tr => {
+        const nameEl = tr.querySelector('[data-f=name]'), amt = tr.querySelector('[data-f=amount]').value, del = tr.querySelector('[data-f=del]');
+        const name = nameEl ? nameEl.value.trim() : tr.dataset.name;
+        if (del && del.checked) edits.push({ キー: tr.dataset.key, 削除: true });
+        else if (name !== tr.dataset.name || String(amt) !== String(tr.dataset.amount)) edits.push({ キー: tr.dataset.key, 項目: nameEl ? name : '', 金額: amt === '' ? 0 : Number(amt) });
+      });
+      if (!edits.length) { msg.textContent = '変えたところがありません'; return; }
+      send(pid, edits, msg);
+    };
+  });
+}
+
 // 御支払通知書（適格仕入明細書を兼ねる）。既存の「給与管理」の業務委託明細と同じ項目
 function noticeHtml(r, n) {
   const is = r.issuer || {}, today = new Date().toISOString().slice(0, 10);
-  const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
+  const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}${l.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
   const taxNote = n.tax ? '' : '　※源泉徴収非該当';
   const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_${n.biz}`);
   return `<article class="slip notice" data-file="${esc(file)}">
-    <div class="no-print slip-one"><button class="ghost sm" data-pdf>この1枚をPDF</button></div>
+    <div class="no-print slip-one">${canEdit() && n.lines.every(l => l.key) ? '<button class="ghost sm" data-edit>編集</button> ' : ''}<button class="ghost sm" data-pdf>この1枚をPDF</button></div>
+    ${editPanel(r, n.lines.map(l => ({ key: l.key, name: l.item || '報酬', amount: l.amount, edited: l.edited, orig: l.orig })), [], (r.removed || []).filter(x => (x.biz || '共通') === n.biz))}
     <h1 class="nt">御 支 払 通 知 書</h1>
     <div class="nt-head">
       <table class="nt-kv"><tr><th>対象月度</th><td>${ymJa(r.ym)}度</td></tr><tr><th>受託者ID</th><td>${esc(r.code || r.id)}</td></tr>
@@ -211,18 +259,22 @@ function noticeHtml(r, n) {
 function slipHtml(r) {
   const isFee = r.kind === '業務委託';
   const title = isFee ? '報酬支払明細書' : '給与明細書';
-  const payRows = r.pay.map(p => `<tr><td>${esc(p.k)}${p.note ? `<span class="muted small"> ${esc(p.note)}</span>` : ''}</td><td>${yen(p.v)}</td></tr>`).join('');
-  const ded = [[r.taxLabel, r.tax]].concat(isFee ? [] : [['住民税', r.resident]]).concat(r.other ? [['その他控除', r.other]] : []);
+  const payRows = r.pay.map(p => `<tr><td>${esc(p.k)}${p.note ? `<span class="muted small"> ${esc(p.note)}</span>` : ''}${p.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${yen(p.v)}</td></tr>`).join('');
+  const de = r.dedEd || {};
+  const ded = [[r.taxLabel, r.tax, de.所得税]].concat(isFee ? [] : [['住民税', r.resident, de.住民税]]).concat(r.other || de.その他控除 ? [['その他控除', r.other, de.その他控除]] : []);
+  const edits = isFee ? '' : editPanel(r, r.pay.map(p => ({ key: p.key, name: p.k, amount: p.v, edited: p.edited, orig: p.orig })),
+    [['所得税', r.tax], ['住民税', r.resident], ['その他控除', r.other]].map(([k, v]) => ({ key: 'ded:' + k, name: k, amount: v, fixedName: true, edited: !!de[k], orig: de[k] ? { item: k, amount: de[k].orig } : null })), r.removed || []);
   const att = r.att ? `<table class="tbl slip-t"><thead><tr><th>勤怠</th><th></th></tr></thead><tbody>
     <tr><td>出勤日数</td><td>${r.att.days} 日</td></tr><tr><td>勤務時間</td><td>${r.att.work} 時間</td></tr>
     <tr><td>残業時間</td><td>${r.att.ot} 時間</td></tr><tr><td>深夜時間</td><td>${r.att.night} 時間</td></tr><tr><td>休日時間</td><td>${r.att.hol} 時間</td></tr></tbody></table>` : '';
   return `<article class="slip" data-file="${esc(fileName(`${r.ym}_${r.code || r.id}_${r.name}_給与明細`))}">
-    <div class="no-print slip-one"><button class="ghost sm" data-pdf>この1枚をPDF</button></div>
+    <div class="no-print slip-one">${edits ? '<button class="ghost sm" data-edit>編集</button> ' : ''}<button class="ghost sm" data-pdf>この1枚をPDF</button></div>
+    ${edits}
     <header><div><h1>${title}</h1><div class="muted">${ymJa(r.ym)}分　支給日 ${r.payDate.replace(/-/g, '/')}</div></div>
       <div class="r"><div class="nm">${esc(r.name)} 様</div><div class="muted small">${esc(r.id)}・${r.kind}・${esc(r.biz)}</div></div></header>
     <div class="slip-grid">
       <table class="tbl slip-t"><thead><tr><th>支給</th><th></th></tr></thead><tbody>${payRows}<tr class="total"><td>${isFee ? '報酬合計' : '総支給額'}</td><td>${yen(r.gross)}</td></tr></tbody></table>
-      <table class="tbl slip-t"><thead><tr><th>控除</th><th></th></tr></thead><tbody>${ded.map(x => `<tr><td>${x[0]}</td><td>${yen(x[1])}</td></tr>`).join('')}<tr class="total"><td>控除合計</td><td>${yen(r.dedTotal)}</td></tr></tbody></table>
+      <table class="tbl slip-t"><thead><tr><th>控除</th><th></th></tr></thead><tbody>${ded.map(x => `<tr><td>${x[0]}${x[2] ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${yen(x[1])}</td></tr>`).join('')}<tr class="total"><td>控除合計</td><td>${yen(r.dedTotal)}</td></tr></tbody></table>
       ${att}
     </div>
     <div class="slip-net"><span>差引支給額</span><b>${yen(r.net)}</b></div>
