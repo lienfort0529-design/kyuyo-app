@@ -290,7 +290,7 @@ function renderYear() {
 
 // ===== 設定 =====
 const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['会社名', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
-const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '見出し：年月・ID・事業・項目・件数・単価・金額' };
+const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）' };
 function renderSettings() {
   $('setList').innerHTML = SET_KEYS.map(([k, t]) => `<label><span>${k}${SET_HELP[k] ? `<br><span class="muted small">${SET_HELP[k]}</span>` : ''}</span><input data-k="${k}" type="${t}" step="any" value="${esc(state.settings[k])}"></label>`).join('');
   $('bizText').value = state.biz.join('\n');
