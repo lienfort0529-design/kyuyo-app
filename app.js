@@ -44,6 +44,13 @@ $('logout').onclick = () => { store.del(KEY.pass); showLogin(); };
 function start(d) {
   $('shell').hidden = false;
   setInit(d);
+  // 事業責任者：担当事業だけ。確定・年間・設定・削除は出さない
+  state.me = d.me || { role: 'admin' };
+  const admin = state.me.role === 'admin';
+  $('who').textContent = admin ? '管理者' : `${state.me.name}（${(state.me.biz || []).join('・')}）`;
+  ['year', 'set'].forEach(t => document.querySelector(`.tabs [data-tab=${t}]`).hidden = !admin);
+  $('fixBtn').hidden = !admin;
+  if (!admin && ['year', 'set'].includes(store.get(KEY.tab, 'month'))) store.set(KEY.tab, 'month');
   $('ym').value = state.ym;
   const ys = []; for (let y = 2026; y <= now.getFullYear() + 1; y++) ys.push(y);
   $('yYear').innerHTML = ys.map(y => `<option value="${y}">${y}年（支払った年）</option>`).join('');
@@ -68,7 +75,7 @@ function showTab(t) {
   if (['month', 'att', 'fee'].includes(t)) loadMonth();
   if (t === 'people') renderPeople();
   if (t === 'year') loadYear();
-  if (t === 'set') renderSettings();
+  if (t === 'set') { renderSettings(); loadManagers(); }
 }
 
 // ===== 月 =====
@@ -225,25 +232,56 @@ function slipHtml(r) {
 
 // ===== 勤怠 =====
 const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除'], ['交通費', '交通費'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
-['aSearch', 'aBiz'].forEach(id => $(id).oninput = renderAtt);
+// 事業部で絞って人を選び、1人ずつ入れる。業務委託（時給制）は使う欄だけ出す
+const ATT_FEE_COLS = ['出勤日数', '勤務時間', '臨時手当', 'その他控除', '交通費'];
+const ATT_LABEL = { 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
+$('aBiz').onchange = () => { state.attPerson = null; renderAtt(); };
+$('aPerson').onchange = () => { state.attPerson = $('aPerson').value; renderAtt(); };
+const attList = () => {
+  const d = state.month, biz = $('aBiz').value, att = {};
+  (d ? d.att : []).forEach(a => att[a.人ID] = a);
+  return state.people.filter(p => (p.区分 !== '業務委託' || Number(p.時給) > 0) && (p.状態 === '在籍' || att[p.ID]) && (!biz || p.所属事業 === biz))
+    .sort((a, b) => a.区分.localeCompare(b.区分) || a.氏名.localeCompare(b.氏名, 'ja'));
+};
+function moveAtt(k) {
+  const list = attList(), i = list.findIndex(p => p.ID === state.attPerson);
+  if (!list.length) return;
+  state.attPerson = list[Math.min(list.length - 1, Math.max(0, i + k))].ID; renderAtt();
+}
+$('aPrev').onclick = () => moveAtt(-1);
+$('aNextBtn').onclick = () => moveAtt(1);
 function renderAtt() {
   const d = state.month; if (!d) return;
-  const q = $('aSearch').value.trim(), biz = $('aBiz').value;
   const att = {}; d.att.forEach(a => att[a.人ID] = a);
-  const list = state.people.filter(p => (p.区分 !== '業務委託' || Number(p.時給) > 0) && (p.状態 === '在籍' || att[p.ID]) && (!q || p.氏名.includes(q)) && (!biz || p.所属事業 === biz));
-  $('attTbl').innerHTML = `<thead><tr><th>氏名</th><th>区分</th>${ATT_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`
-    + list.map(p => { const a = att[p.ID] || {}; return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td>${p.区分 === '業務委託' ? '委託（時給）' : p.区分}</td>${ATT_COLS.map(c => `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${esc(a[c[0]] == null ? '' : a[c[0]])}" ${d.fixed ? 'disabled' : ''}></td>`).join('')}</tr>`; }).join('')
-    + (list.length ? '' : `<tr><td colspan="${ATT_COLS.length + 2}" class="empty">社員・アルバイトを「人員」で追加してください</td></tr>`) + '</tbody>';
-  $('saveAtt').disabled = d.fixed;
+  const list = attList();
+  if (!list.some(p => p.ID === state.attPerson)) state.attPerson = list[0] ? list[0].ID : null;
+  $('aPerson').innerHTML = list.map(p => `<option value="${esc(p.ID)}">${att[p.ID] ? '✓ ' : '　'}${esc(p.氏名)}（${p.区分 === '業務委託' ? '委託・時給' : p.区分}）</option>`).join('') || '<option value="">対象の人がいません</option>';
+  if (state.attPerson) $('aPerson').value = state.attPerson;
+  const p = list.find(x => x.ID === state.attPerson), a = (p && att[p.ID]) || {};
+  $('attWho').innerHTML = p ? `<b>${esc(p.氏名)}</b> <span class="muted small">${esc(p.受託者ID || p.ID)}・${p.区分}・${esc(p.所属事業)}${p.時給 ? '・時給 ' + yen(p.時給) : ''}${p.基本給 ? '・基本給 ' + yen(p.基本給) : ''}${p.通勤手当 ? '・交通費の定額 ' + yen(p.通勤手当) : ''}</span>` : '<span class="muted">社員・アルバイト・時給制の業務委託を「人員」で追加してください</span>';
+  const cols = !p ? [] : p.区分 === '業務委託' ? ATT_FEE_COLS : ATT_COLS.map(c => c[0]);
+  $('attForm').innerHTML = cols.map(k => `<label>${ATT_LABEL[k]}<input type="number" step="any" inputmode="decimal" data-k="${k}" value="${esc(a[k] == null ? '' : a[k])}" ${d.fixed ? 'disabled' : ''}></label>`).join('');
+  $('saveAtt').disabled = d.fixed || !p;
+  $('attMsg').textContent = d.fixed ? 'この月は確定済みです' : '';
+  // 入力状況
+  const done = list.filter(x => att[x.ID]);
+  $('attCount').textContent = `${done.length} / ${list.length} 人`;
+  $('attTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>日数</th><th>勤務h</th><th>残業h</th><th>交通費</th><th>臨時手当</th></tr></thead><tbody>'
+    + list.map(x => { const v = att[x.ID]; return `<tr data-id="${esc(x.ID)}" class="${x.ID === state.attPerson ? 'sel' : ''}"><td>${v ? '✓ ' : '<span class="muted">未 </span>'}${esc(x.氏名)}</td><td class="l">${x.区分 === '業務委託' ? '委託（時給）' : x.区分}</td>`
+      + (v ? `<td>${v.出勤日数 || ''}</td><td>${v.勤務時間 || ''}</td><td>${v.残業時間 || ''}</td><td>${v.交通費 !== '' && v.交通費 != null ? yen(v.交通費) : ''}</td><td>${v.臨時手当 ? yen(v.臨時手当) : ''}</td>` : '<td colspan="5" class="na">—</td>') + '</tr>'; }).join('')
+    + (list.length ? '' : '<tr><td colspan="7" class="empty">対象の人がいません</td></tr>') + '</tbody>';
+  $('attTbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { state.attPerson = tr.dataset.id; renderAtt(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 }
 $('saveAtt').onclick = () => {
-  const rows = [...$('attTbl').querySelectorAll('tbody tr[data-id]')].map(tr => {
-    const o = { 人ID: tr.dataset.id };
-    tr.querySelectorAll('input').forEach(i => o[i.dataset.k] = numOrBlank(i.value));
-    return o;
-  });
-  say('保存中…');
-  api('saveAttendance', state.ym, rows).then(() => { say('保存しました'); return loadMonth(); }).catch(fail);
+  const id = state.attPerson; if (!id) return;
+  const o = { 人ID: id };
+  $('attForm').querySelectorAll('input').forEach(i => o[i.dataset.k] = numOrBlank(i.value));
+  $('attMsg').textContent = '保存中…';
+  api('saveAttendance', state.ym, [o]).then(() => loadMonth()).then(() => {
+    const name = (state.people.find(p => p.ID === id) || {}).氏名 || '';
+    if ($('aAuto').checked) moveAtt(1);
+    $('attMsg').textContent = `${name} を保存しました`;
+  }).catch(e => { if (e.message !== 'auth') $('attMsg').textContent = e.message; });
 };
 
 // ===== 業務委託 =====
@@ -294,7 +332,7 @@ function editPerson(p) {
   const f = document.querySelector('#pDlg form');
   f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
   $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
-  $('pDel').hidden = !p.ID; $('pDel').textContent = '削除'; $('pErr').textContent = '';
+  $('pDel').hidden = !p.ID || state.me.role !== 'admin'; $('pDel').textContent = '削除'; $('pErr').textContent = '';
   $('pRetire').hidden = !p.ID || p.状態 === '退職'; $('pRetire').textContent = '退職にする';
   kindFields(); $('pDlg').showModal();
 }
@@ -362,6 +400,33 @@ function renderYear() {
 // ===== 設定 =====
 const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['会社名', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
 const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）' };
+// ===== 事業責任者（管理者だけ） =====
+let mgrs = [];
+function loadManagers() {
+  $('mgrMsg').textContent = '読み込み中…';
+  api('managers').then(l => { mgrs = l; renderManagers(); $('mgrMsg').textContent = ''; }).catch(e => { if (e.message !== 'auth') $('mgrMsg').textContent = e.message; });
+}
+function readManagers() {
+  return [...$('mgrRows').querySelectorAll('.mgr-row')].map(r => ({
+    名前: r.querySelector('[data-k=名前]').value, 合言葉: r.querySelector('[data-k=合言葉]').value,
+    担当事業: [...r.querySelectorAll('[data-biz]:checked')].map(c => c.dataset.biz).join(','),
+  }));
+}
+function renderManagers() {
+  $('mgrRows').innerHTML = mgrs.map((m, i) => { const mine = String(m.担当事業).split(/[,、]/).map(s => s.trim());
+    return `<div class="mgr-row" data-i="${i}"><div class="mgr-top"><input data-k="名前" placeholder="名前" value="${esc(m.名前)}">
+      <input data-k="合言葉" placeholder="合言葉（6文字以上）" value="${esc(m.合言葉)}" autocomplete="off"><button class="ghost sm" data-gen>自動</button><button class="del" data-rm>削除</button></div>
+      <div class="mgr-biz">${state.biz.map(b => `<label class="chk"><input type="checkbox" data-biz="${esc(b)}" ${mine.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join('')}</div></div>`; }).join('')
+    || '<p class="muted small">まだいません</p>';
+  $('mgrRows').querySelectorAll('[data-gen]').forEach(b => b.onclick = () => { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < 8; i++) s += a[Math.floor(Math.random() * a.length)]; b.parentNode.querySelector('[data-k=合言葉]').value = s; });
+  $('mgrRows').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { mgrs = readManagers(); mgrs.splice(Number(b.closest('.mgr-row').dataset.i), 1); renderManagers(); });
+}
+$('addMgr').onclick = () => { mgrs = readManagers(); mgrs.push({ 名前: '', 担当事業: '', 合言葉: '' }); renderManagers(); };
+$('saveMgr').onclick = () => {
+  $('mgrMsg').textContent = '保存中…';
+  api('saveManagers', readManagers()).then(l => { mgrs = l; renderManagers(); $('mgrMsg').textContent = `保存しました（${l.length}人）`; }).catch(e => { if (e.message !== 'auth') $('mgrMsg').textContent = e.message; });
+};
+
 function renderSettings() {
   $('setList').innerHTML = SET_KEYS.map(([k, t]) => `<label><span>${k}${SET_HELP[k] ? `<br><span class="muted small">${SET_HELP[k]}</span>` : ''}</span><input data-k="${k}" type="${t}" step="any" value="${esc(state.settings[k])}"></label>`).join('');
   $('bizText').value = state.biz.join('\n');

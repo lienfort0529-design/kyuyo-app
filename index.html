@@ -25,7 +25,7 @@
 
 <div id="shell" hidden>
   <header class="top">
-    <h1>給与管理</h1>
+    <div class="top-row"><h1>給与管理</h1><span class="who" id="who"></span><button class="out" id="logout">ログアウト</button></div>
     <nav class="tabs">
       <button data-tab="month" class="on">月次</button>
       <button data-tab="att">勤怠</button>
@@ -77,16 +77,22 @@
     <!-- 勤怠 -->
     <section id="tab-att" hidden>
       <div class="card">
-        <div class="card-head">
-          <h2>勤怠（社員・アルバイト）</h2>
-          <div class="bar" style="margin:0">
-            <input id="aSearch" type="search" placeholder="名前で探す">
-            <select id="aBiz"><option value="">すべての事業</option></select>
-            <button class="primary" id="saveAtt">保存</button>
-          </div>
+        <h2>勤怠を入れる</h2>
+        <div class="form att-pick">
+          <label>事業部<select id="aBiz"><option value="">すべての事業</option></select></label>
+          <label>人（✓＝この月入力済み）<select id="aPerson"></select></label>
+          <div class="att-nav"><button class="ghost" id="aPrev">‹ 前の人</button><button class="ghost" id="aNextBtn">次の人 ›</button></div>
         </div>
-        <p class="muted small">時間は 7.5 のように入れます。業務委託は時給のある人（時給制）だけ出て、勤務時間 × 時給 ＋ 交通費で報酬になります。交通費は実費を入れ、空なら人員の定額を使います。アルバイトの「勤務時間」は残業・深夜・休日も含めた合計で、残業・深夜・休日は割増分だけ足します。所得税・住民税は空なら自動、入れればその額にします。</p>
-        <div class="tbl-wrap"><table class="tbl grid-in" id="attTbl"></table></div>
+        <div id="attWho" class="att-who"></div>
+        <div id="attForm" class="form"></div>
+        <p class="att-save"><button class="primary" id="saveAtt">保存</button>
+          <label class="chk"><input type="checkbox" id="aAuto" checked> 保存したら次の人へ</label>
+          <span id="attMsg" class="small muted"></span></p>
+        <p class="muted small">時間は 7.5 のように入れます。アルバイトの「勤務時間」は残業・深夜・休日も含めた合計で、残業・深夜・休日は割増分だけ足します。時給制の業務委託は 勤務時間 × 時給 ＋ 交通費。交通費は実費（空なら人員の定額）。所得税・住民税は空なら自動、入れればその額にします。</p>
+      </div>
+      <div class="card">
+        <h2>この月の入力状況 <span class="muted small" id="attCount"></span></h2>
+        <div class="tbl-wrap"><table class="tbl click" id="attTbl"></table></div>
       </div>
     </section>
 
@@ -166,7 +172,10 @@
         <p><button class="primary" id="saveBiz">保存</button> <span class="muted small" id="bizMsg"></span></p>
       </div>
       <div class="card">
-        <button class="ghost" id="logout">ログアウト</button>
+        <h2>事業責任者</h2>
+        <p class="muted small">責任者ごとの合言葉で入ると、担当事業の人だけ見る・入力できます（勤怠・報酬・人員・明細とPDF）。月の確定・年間・設定は管理者（いまの合言葉）だけです。合言葉は6文字以上。</p>
+        <div id="mgrRows" class="mgr-rows"></div>
+        <p><button class="ghost" id="addMgr">＋ 責任者を足す</button> <button class="primary" id="saveMgr">保存</button> <span class="muted small" id="mgrMsg"></span></p>
       </div>
     </section>
   </main>
