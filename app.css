@@ -230,3 +230,30 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 @media (max-width: 640px) { .biz-row { grid-template-columns: 1fr .5fr; } .biz-head { display: none; } .iss-grid { grid-template-columns: 1fr; } }
 .iss-grid .del { justify-self: end; width: auto; }
 #feeEdit input[data-k="項目"] { text-align: left; } #feeEdit select { padding: 5px 6px; }
+
+/* ===== 御支払通知書：鮮やかな配色（2026-11-29） ===== */
+.notice { --nv: #18202E; --bl: #2A56A8; --bl2: #3b74e0; --pale: #eef3fc; --line2: #d6e0f3; border-top: 6px solid var(--bl); }
+.notice .nt { background: linear-gradient(90deg, var(--nv) 0%, var(--bl) 70%, var(--bl2) 100%); color: #fff; border: 0; border-radius: 8px; padding: 14px 0; letter-spacing: .4em; font-size: 24px; box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.notice .nt-head { gap: 14px; }
+.notice .nt-kv { border: 1px solid var(--line2); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.notice .nt-kv th { background: var(--pale); color: var(--bl); padding: 6px 10px; border-bottom: 1px solid var(--line2); font-size: 12px; }
+.notice .nt-kv td { padding: 6px 10px; border-bottom: 1px solid var(--line2); }
+.notice .nt-kv tr:last-child th, .notice .nt-kv tr:last-child td { border-bottom: 0; }
+.notice .nt-msg { background: #fafbfe; border-left: 4px solid var(--bl); padding: 8px 12px; border-radius: 0 6px 6px 0; }
+.notice .nt-pay > div { border: 0; border-radius: 10px; }
+.notice .nt-pay > div:first-child { background: linear-gradient(135deg, var(--bl) 0%, var(--bl2) 100%); color: #fff; }
+.notice .nt-pay > div:first-child span, .notice .nt-pay > div:first-child small { color: #dbe6ff; }
+.notice .nt-pay > div:first-child b { font-size: 30px; color: #fff; }
+.notice .nt-pay > div:last-child { background: var(--pale); border: 2px solid var(--bl); }
+.notice .nt-pay > div:last-child span { color: var(--bl); }
+.notice .nt-pay > div:last-child b { color: var(--nv); }
+.notice .nt-t { border-radius: 8px; overflow: hidden; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line2); }
+.notice .nt-t thead th { background: var(--bl) !important; color: #fff !important; border-bottom: 0; font-weight: 600; }
+.notice .nt-t tbody tr:nth-child(even) td { background: var(--pale); }
+.notice .nt-t tbody td { border-bottom: 1px solid var(--line2); }
+.notice .nt-sum { border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; border-collapse: separate; border-spacing: 0; }
+.notice .nt-sum td { border-bottom: 1px solid var(--line2); }
+.notice .nt-sum td:first-child { background: var(--pale); color: var(--bl); font-weight: 600; text-align: left; }
+.notice .nt-sum tr.total td { background: var(--nv) !important; color: #fff !important; font-size: 15px; border-top: 0; }
+@media print { .notice, .notice * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.notice .nt-t th.l, .notice .nt-t td.l { text-align: left; }
