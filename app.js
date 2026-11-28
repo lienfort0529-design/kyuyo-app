@@ -499,6 +499,10 @@ const bizIds = p => { const o = {}; String(p.事業部ID || '').split(',').forEa
 function editPerson(p) {
   editing = p;
   const f = document.querySelector('#pDlg form');
+  // 紹介者の候補（自分以外。担当外で一覧にない人が選ばれていても消えないように残す）
+  const refSel = f.querySelector('[name=紹介者]'), cand = state.people.filter(x => x.ID !== p.ID).sort((a, b) => String(a.受託者ID).localeCompare(String(b.受託者ID)));
+  refSel.innerHTML = '<option value="">（なし）</option>' + cand.map(x => `<option value="${esc(x.ID)}">${esc(x.氏名)}（${esc(x.受託者ID || x.ID)}）</option>`).join('')
+    + (p.紹介者 && !cand.some(x => x.ID === String(p.紹介者)) ? `<option value="${esc(p.紹介者)}">${esc(p.紹介者)}</option>` : '');
   f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
   const ids = bizIds(p), ken = kenList(p);
   $('pIds').innerHTML = p.ID ? `<span>全社ID <b>${esc(p.受託者ID || '—')}</b></span>` + Object.keys(ids).map(b => `<span>${esc(b)} <b>${esc(ids[b])}</b></span>`).join('') : '<span class="muted">全社ID・事業部IDは保存すると自動で振られます</span>';
@@ -572,8 +576,8 @@ function renderYear() {
 }
 
 // ===== 設定 =====
-const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['委託支払日', 'number'], ['時給の委託支払日', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text'], ['住宅売上ブックID', 'text'], ['住宅売上の事業', 'text']];
-const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 委託支払日: '業務委託（フルコミ）の支払日', 時給の委託支払日: '業務委託（時給制）。「末」＝末日、数字＝その日', 支給日: '社員・アルバイトの支給日', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）', 住宅売上ブックID: '住宅設備事売上管理の URL の /d/ と /edit の間。各月タブの右の CL・AP の表から報酬を読む（空なら読まない）', 住宅売上の事業: 'その報酬を載せる事業' };
+const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['委託支払日', 'number'], ['時給の委託支払日', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text'], ['住宅売上ブックID', 'text'], ['住宅売上の事業', 'text'], ['紹介料の率', 'number']];
+const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 委託支払日: '業務委託（フルコミ）の支払日', 時給の委託支払日: '業務委託（時給制）。「末」＝末日、数字＝その日', 支給日: '社員・アルバイトの支給日', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）', 住宅売上ブックID: '住宅設備事売上管理の URL の /d/ と /edit の間。各月タブの右の CL・AP の表から報酬を読む（空なら読まない）', 住宅売上の事業: 'その報酬を載せる事業', 紹介料の率: '%。紹介した人の住宅設備の売上 × この率が紹介者に付く' };
 // ===== 事業責任者（管理者だけ） =====
 let mgrs = [];
 function loadManagers() {
