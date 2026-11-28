@@ -483,6 +483,10 @@ function renderPeople() {
   const list = state.people.filter(p => (!q || hay(p).includes(q)) && (!k || p.区分 === k) && (!b || inBiz(p, b)) && (!s || p.状態 === s))
     .sort((x, y) => String(x.受託者ID).localeCompare(String(y.受託者ID)));
   $('pCount').textContent = `${list.length} / ${state.people.length} 人`;
+  // 名簿登録フォームから来た承認待ちの人
+  const pend = state.people.filter(p => p.状態 === '承認待ち');
+  $('pendNote').innerHTML = pend.length && s !== '承認待ち' ? `<div class="notice">名簿登録フォームから <b>${pend.length}人</b> が承認待ちです（${pend.map(p => esc(p.氏名)).join('・')}）。<button class="ghost sm" id="showPend">承認待ちを見る</button></div>` : '';
+  if ($('showPend')) $('showPend').onclick = () => { $('pState').value = '承認待ち'; renderPeople(); };
   $('peopleTbl').innerHTML = '<thead><tr><th>氏名</th><th>全社ID</th><th>事業部ID</th><th>区分</th><th>所属・兼務</th><th>入社日</th><th>基本給・時給</th><th>電話</th><th>状態</th></tr></thead><tbody>'
     + list.map(p => { const ids = bizIds(p); return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}${p.フリガナ ? `<div class="muted small">${esc(p.フリガナ)}</div>` : ''}</td><td class="l">${esc(p.受託者ID)}</td>
       <td class="l">${Object.keys(ids).map(x => `<span class="tag" title="${esc(x)}">${esc(ids[x])}</span>`).join(' ')}</td><td class="l">${p.区分}</td>
@@ -510,7 +514,8 @@ function editPerson(p) {
   document.querySelector('#pDlg .admin-only').hidden = state.me.role !== 'admin';
   $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
   $('pDel').hidden = !p.ID || state.me.role !== 'admin'; $('pDel').textContent = '削除'; $('pErr').textContent = '';
-  $('pRetire').hidden = !p.ID || p.状態 === '退職'; $('pRetire').textContent = '退職にする';
+  $('pRetire').hidden = !p.ID || p.状態 !== '在籍'; $('pRetire').textContent = '退職にする';
+  $('pApprove').hidden = !p.ID || p.状態 !== '承認待ち';
   kindFields(); $('pDlg').showModal();
 }
 function kindFields() {
@@ -529,6 +534,16 @@ $('pSave').onclick = () => {
     if (i >= 0) state.people[i] = saved; else state.people.push(saved);
     $('pDlg').close(); renderPeople();
     $('pCount').textContent += saved.warn ? `　⚠ ${saved.warn}` : `　${saved.氏名}（${saved.受託者ID}）を保存しました`;
+  }).catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
+};
+// 承認：名簿登録フォームから来た人を在籍にする（受託者ID・事業部IDを振り、従業員マスタに書く）
+$('pApprove').onclick = () => {
+  $('pErr').textContent = '承認中…';
+  api('approvePerson', editing.ID).then(saved => {
+    const i = state.people.findIndex(x => x.ID === saved.ID);
+    if (i >= 0) state.people[i] = saved; else state.people.push(saved);
+    $('pDlg').close(); renderPeople();
+    $('pCount').textContent += saved.warn ? `　⚠ ${saved.warn}` : `　${saved.氏名} を在籍にしました（${saved.受託者ID}）`;
   }).catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
 };
 // 退職：退職日の欄が空なら今日。その日より後の月は計算しない

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=20261129h">
+<link rel="stylesheet" href="app.css?v=20261129i">
 </head>
 <body>
 <section id="login" class="login" hidden>
@@ -134,10 +134,11 @@
             <input id="pSearch" type="search" placeholder="名前・IDで探す">
             <select id="pKind"><option value="">すべての区分</option><option>社員</option><option>アルバイト</option><option>業務委託</option></select>
             <select id="pBiz"><option value="">すべての事業</option></select>
-            <select id="pState"><option value="在籍">在籍</option><option value="退職">退職</option><option value="">すべて</option></select>
+            <select id="pState"><option value="在籍">在籍</option><option value="承認待ち">承認待ち</option><option value="退職">退職</option><option value="">すべて</option></select>
             <button class="primary" id="newPerson">＋ 追加</button>
           </div>
         </div>
+        <div id="pendNote"></div>
         <div class="tbl-wrap"><table class="tbl click" id="peopleTbl"></table></div>
       </div>
     </section>
@@ -205,7 +206,7 @@
       <label>フリガナ<input name="フリガナ"></label>
       <label>区分<select name="区分"><option>社員</option><option>アルバイト</option><option>業務委託</option></select></label>
       <label>所属事業<select name="所属事業"></select></label>
-      <label>状態<select name="状態"><option>在籍</option><option>退職</option></select></label>
+      <label>状態<select name="状態"><option>在籍</option><option>承認待ち</option><option>退職</option></select></label>
       <label>入社日（契約開始）<input name="入社日" type="date"></label>
       <label>退職日（契約終了）<input name="退職日" type="date"></label>
       <label>生年月日<input name="生年月日" type="date"></label>
@@ -247,6 +248,7 @@
     <div class="dlg-acts">
       <button type="button" class="ghost danger" id="pDel">削除</button>
       <button type="button" class="ghost" id="pRetire">退職にする</button>
+      <button type="button" class="primary" id="pApprove" hidden>承認して在籍にする</button>
       <span style="flex:1"></span>
       <button type="button" class="ghost" id="pCancel">閉じる</button>
       <button type="button" class="primary" id="pSave">保存</button>
@@ -266,7 +268,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-<script src="app.js?v=20261129h"></script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261129h');</script>
+<script src="app.js?v=20261129i"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261129i');</script>
 </body>
 </html>
