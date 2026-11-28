@@ -414,7 +414,7 @@ const feeBizOpts = (p, sel) => { const bs = [p.所属事業].concat(kenList(p)).
 function feeRowHtml(p, f, fixed) {
   const dis = fixed ? 'disabled' : '';
   return `<tr data-id="${esc(f.ID || '')}"><td><select data-k="事業" ${dis}>${feeBizOpts(p, f.事業 || p.所属事業)}</select></td>
-    <td><input data-k="項目" value="${esc(f.項目 || '')}" placeholder="例：成約報酬" ${dis} style="width:160px"></td>
+    <td><input data-k="項目" list="feeItems" value="${esc(f.項目 || '')}" placeholder="例：成約報酬" ${dis} style="width:160px"></td>
     <td><input data-k="件数" type="number" step="any" inputmode="decimal" value="${esc(f.件数 == null ? '' : f.件数)}" ${dis}></td>
     <td><input data-k="単価" type="number" inputmode="numeric" value="${esc(f.単価 == null ? '' : f.単価)}" ${dis}></td>
     <td><input data-k="金額" type="number" inputmode="numeric" value="${esc(f.金額 == null || f.金額 === 0 && !f.ID ? '' : f.金額)}" placeholder="件数×単価" ${dis} style="width:110px"></td>
@@ -437,15 +437,20 @@ function renderFeeEditor(p, d) {
   const r = d.rows.find(x => x.id === p.ID), auto = ((r && r.lines) || []).filter(l => l.src !== '手入力');
   $('feeAuto').innerHTML = auto.length ? `<p class="small muted">自動で入っている分（ここでは直せません。明細の「編集」で直せます）：${auto.map(l => `${esc(l.item)} ${yen(l.amount)}`).join('・')}</p>` : '';
   $('feeAddRow').disabled = $('saveFees').disabled = d.fixed;
+  document.querySelectorAll('[data-add-item]').forEach(b => b.disabled = d.fixed);
 }
-$('feeAddRow').onclick = () => {
-  const p = byId(state.feePerson); if (!p.ID) return;
-  $('feeEdit').querySelector('tbody').insertAdjacentHTML('beforeend', feeRowHtml(p, {}, false));
-  const tr = $('feeEdit').querySelector('tbody tr:last-child');
+function addFeeRow(item) {
+  const p = byId(state.feePerson); if (!p.ID || (state.month && state.month.fixed)) return;
+  // 空の行が1つだけあればそこに入れる
+  const rows = [...$('feeEdit').querySelectorAll('tbody tr[data-id]')];
+  let tr = rows.length === 1 && !rows[0].dataset.id && ![...rows[0].querySelectorAll('input')].some(i => i.value) ? rows[0] : null;
+  if (!tr) { $('feeEdit').querySelector('tbody').insertAdjacentHTML('beforeend', feeRowHtml(p, {}, false)); tr = $('feeEdit').querySelector('tbody tr:last-child'); }
   tr.querySelector('[data-rm]').onclick = () => { tr.remove(); feeTotal(); };
   tr.querySelectorAll('input').forEach(i => i.oninput = feeTotal);
-  tr.querySelector('[data-k=項目]').focus();
-};
+  if (item) { tr.querySelector('[data-k=項目]').value = item; tr.querySelector('[data-k=金額]').focus(); } else tr.querySelector('[data-k=項目]').focus();
+}
+$('feeAddRow').onclick = () => addFeeRow('');
+document.querySelectorAll('[data-add-item]').forEach(b => b.onclick = () => addFeeRow(b.dataset.addItem));
 $('saveFees').onclick = () => {
   const pid = state.feePerson; if (!pid) return;
   const rows = [...$('feeEdit').querySelectorAll('tbody tr[data-id]')].map(tr => { const o = { ID: tr.dataset.id }; tr.querySelectorAll('[data-k]').forEach(el => o[el.dataset.k] = el.tagName === 'SELECT' || el.dataset.k === '項目' ? el.value.trim() : numOrBlank(el.value)); return o; });

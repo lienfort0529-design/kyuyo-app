@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=20261129i">
+<link rel="stylesheet" href="app.css?v=20261129j">
 </head>
 <body>
 <section id="login" class="login" hidden>
@@ -116,7 +116,11 @@
         </div>
         <div id="feeAuto"></div>
         <div class="tbl-wrap"><table class="tbl grid-in" id="feeEdit"></table></div>
-        <p class="att-save"><button class="ghost" id="feeAddRow">＋ 行を足す</button><button class="primary" id="saveFees">まとめて保存</button><span class="small muted" id="feeErr"></span></p>
+        <p class="att-save"><button class="ghost" id="feeAddRow">＋ 行を足す</button>
+          <button class="ghost sm" data-add-item="責任者報酬">＋ 責任者報酬</button><button class="ghost sm" data-add-item="リーダー報酬">＋ リーダー報酬</button><button class="ghost sm" data-add-item="経費">＋ 経費</button><button class="ghost sm" data-add-item="交通費">＋ 交通費</button>
+          <button class="primary" id="saveFees">まとめて保存</button><span class="small muted" id="feeErr"></span></p>
+        <p class="muted small">経費・交通費は立替の実費として非課税（消費税・源泉の対象外）で通知書に載ります。</p>
+        <datalist id="feeItems"><option value="業務委託手数料"><option value="責任者報酬"><option value="リーダー報酬"><option value="紹介料"><option value="役職給"><option value="インセンティブ"><option value="経費"><option value="交通費"></datalist>
       </div>
       <div class="card">
         <h2>この月の報酬</h2>
@@ -268,7 +272,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-<script src="app.js?v=20261129i"></script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261129i');</script>
+<script src="app.js?v=20261129j"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261129j');</script>
 </body>
 </html>
