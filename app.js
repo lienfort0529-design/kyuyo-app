@@ -136,15 +136,71 @@ $('fixBtn').onclick = () => {
 };
 
 // ===== 給与明細 =====
+// 社員・アルバイトは給与明細を1枚、業務委託は事業ごとに御支払通知書を1枚ずつ
 function openSlips(rows) {
   rows = rows.filter(Boolean);
   if (!rows.length) return;
-  $('slips').innerHTML = rows.map(slipHtml).join('');
+  $('slips').innerHTML = rows.map(r => r.notices ? r.notices.map(n => noticeHtml(r, n)).join('') : slipHtml(r)).join('');
+  $('slips').querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => savePdf([b.closest('.slip')]));
+  $('slipPdfAll').textContent = `PDFを保存（${$('slips').querySelectorAll('.slip').length}件）`;
   $('slipView').hidden = false; $('shell').hidden = true;
   window.scrollTo(0, 0);
 }
 $('slipClose').onclick = () => { $('slipView').hidden = true; $('shell').hidden = false; };
 $('slipPrint').onclick = () => window.print();
+$('slipPdfAll').onclick = () => savePdf([...$('slips').querySelectorAll('.slip')]);
+
+// 1枚ずつPDFファイルにする（A4。画面の幅に関係なく同じ見た目にするため、幅を決めた入れ物に写して作る）
+async function savePdf(els) {
+  if (!window.html2pdf) { alert('PDFの部品を読み込めませんでした。ネットにつないで開き直してください'); return; }
+  const btn = $('slipPdfAll'), label = btn.textContent;
+  btn.disabled = true;
+  const box = document.createElement('div');
+  box.className = 'pdf-box';
+  document.body.appendChild(box);
+  try {
+    for (let i = 0; i < els.length; i++) {
+      btn.textContent = `PDFを作成中… ${i + 1}/${els.length}`;
+      box.innerHTML = ''; const c = els[i].cloneNode(true); c.querySelectorAll('.no-print').forEach(x => x.remove()); box.appendChild(c);
+      await html2pdf().set({ margin: 8, filename: els[i].dataset.file + '.pdf', image: { type: 'jpeg', quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 800 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(c).save();
+      await new Promise(r => setTimeout(r, 400));
+    }
+  } finally { box.remove(); btn.disabled = false; btn.textContent = label; }
+}
+const fileName = s => String(s).replace(/[\\/:*?"<>|\s]+/g, '');
+const dateJa = d => { const [y, m, dd] = d.split('-'); return `${y}年${Number(m)}月${Number(dd)}日`; };
+
+// 御支払通知書（適格仕入明細書を兼ねる）。既存の「給与管理」の業務委託明細と同じ項目
+function noticeHtml(r, n) {
+  const is = r.issuer || {}, today = new Date().toISOString().slice(0, 10);
+  const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
+  const taxNote = n.tax ? '' : '　※源泉徴収非該当';
+  const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_${n.biz}`);
+  return `<article class="slip notice" data-file="${esc(file)}">
+    <div class="no-print slip-one"><button class="ghost sm" data-pdf>この1枚をPDF</button></div>
+    <h1 class="nt">御 支 払 通 知 書</h1>
+    <div class="nt-head">
+      <table class="nt-kv"><tr><th>対象月度</th><td>${ymJa(r.ym)}度</td></tr><tr><th>受託者ID</th><td>${esc(r.code || r.id)}</td></tr>
+        <tr><th>受託者氏名</th><td><b>${esc(r.name)} 様</b></td></tr><tr><th>契約業務区分</th><td>${esc(n.contract)}</td></tr><tr><th>事業</th><td>${esc(n.biz)}</td></tr></table>
+      <table class="nt-kv"><tr><th>発行日</th><td>${dateJa(today)}</td></tr><tr><th>発行元</th><td>${esc(is.name || '')}</td></tr><tr><th>登録番号</th><td>${esc(is.reg || '')}</td></tr>
+        <tr><th>本社所在地</th><td>${esc(is.addr || '')}</td></tr><tr><th>代表</th><td>${esc(is.rep || '')}</td></tr><tr><th>連絡先</th><td>${esc(is.tel || '')}</td></tr></table>
+    </div>
+    <p class="nt-msg">平素は格別のお引き立てを賜り、厚く御礼申し上げます。下記のとおり業務委託報酬の御支払内容をご通知いたします（本通知書は適格請求書等保存方式に基づく適格仕入明細書を兼ねております）。</p>
+    <div class="nt-pay"><div><span>今回御支払金額（差引振込額）</span><b>${yen(n.pay)}</b><small>（業務報酬 ＋ 立替実費${n.tax ? ' − 源泉所得税' : ''}${n.other ? ' − その他控除' : ''}）${taxNote}</small></div>
+      <div><span>お支払期日（振込予定日）</span><b class="d">${dateJa(r.payDate)}</b></div></div>
+    <table class="tbl nt-t"><thead><tr><th>No.</th><th class="l">業務項目・品名</th><th>数量 / 時間</th><th>単価（税込）</th><th>金額（税込）</th><th class="l">消費税率 / 区分</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="tbl nt-sum">
+      <tr><td>業務報酬小計（10%対象・税込）</td><td>${yen(n.fee)}</td></tr>
+      <tr><td>うち消費税額（10%）</td><td>${yen(n.consumption)}</td></tr>
+      ${n.expense ? `<tr><td>立替実費（非課税）</td><td>${yen(n.expense)}</td></tr>` : ''}
+      ${n.tax ? `<tr><td>源泉所得税</td><td>−${yen(n.tax)}</td></tr>` : ''}
+      ${n.other ? `<tr><td>その他控除</td><td>−${yen(n.other)}</td></tr>` : ''}
+      <tr class="total"><td>今回御支払金額</td><td>${yen(n.pay)}</td></tr>
+    </table>
+  </article>`;
+}
+
 function slipHtml(r) {
   const isFee = r.kind === '業務委託';
   const title = isFee ? '報酬支払明細書' : '給与明細書';
@@ -153,7 +209,8 @@ function slipHtml(r) {
   const att = r.att ? `<table class="tbl slip-t"><thead><tr><th>勤怠</th><th></th></tr></thead><tbody>
     <tr><td>出勤日数</td><td>${r.att.days} 日</td></tr><tr><td>勤務時間</td><td>${r.att.work} 時間</td></tr>
     <tr><td>残業時間</td><td>${r.att.ot} 時間</td></tr><tr><td>深夜時間</td><td>${r.att.night} 時間</td></tr><tr><td>休日時間</td><td>${r.att.hol} 時間</td></tr></tbody></table>` : '';
-  return `<article class="slip">
+  return `<article class="slip" data-file="${esc(fileName(`${r.ym}_${r.code || r.id}_${r.name}_給与明細`))}">
+    <div class="no-print slip-one"><button class="ghost sm" data-pdf>この1枚をPDF</button></div>
     <header><div><h1>${title}</h1><div class="muted">${ymJa(r.ym)}分　支給日 ${r.payDate.replace(/-/g, '/')}</div></div>
       <div class="r"><div class="nm">${esc(r.name)} 様</div><div class="muted small">${esc(r.id)}・${r.kind}・${esc(r.biz)}</div></div></header>
     <div class="slip-grid">
@@ -167,15 +224,15 @@ function slipHtml(r) {
 }
 
 // ===== 勤怠 =====
-const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
+const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除'], ['交通費', '交通費'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
 ['aSearch', 'aBiz'].forEach(id => $(id).oninput = renderAtt);
 function renderAtt() {
   const d = state.month; if (!d) return;
   const q = $('aSearch').value.trim(), biz = $('aBiz').value;
   const att = {}; d.att.forEach(a => att[a.人ID] = a);
-  const list = state.people.filter(p => p.区分 !== '業務委託' && (p.状態 === '在籍' || att[p.ID]) && (!q || p.氏名.includes(q)) && (!biz || p.所属事業 === biz));
+  const list = state.people.filter(p => (p.区分 !== '業務委託' || Number(p.時給) > 0) && (p.状態 === '在籍' || att[p.ID]) && (!q || p.氏名.includes(q)) && (!biz || p.所属事業 === biz));
   $('attTbl').innerHTML = `<thead><tr><th>氏名</th><th>区分</th>${ATT_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`
-    + list.map(p => { const a = att[p.ID] || {}; return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td>${p.区分}</td>${ATT_COLS.map(c => `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${esc(a[c[0]] == null ? '' : a[c[0]])}" ${d.fixed ? 'disabled' : ''}></td>`).join('')}</tr>`; }).join('')
+    + list.map(p => { const a = att[p.ID] || {}; return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td>${p.区分 === '業務委託' ? '委託（時給）' : p.区分}</td>${ATT_COLS.map(c => `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${esc(a[c[0]] == null ? '' : a[c[0]])}" ${d.fixed ? 'disabled' : ''}></td>`).join('')}</tr>`; }).join('')
     + (list.length ? '' : `<tr><td colspan="${ATT_COLS.length + 2}" class="empty">社員・アルバイトを「人員」で追加してください</td></tr>`) + '</tbody>';
   $('saveAtt').disabled = d.fixed;
 }
