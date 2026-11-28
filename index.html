@@ -77,17 +77,25 @@
     <!-- 勤怠 -->
     <section id="tab-att" hidden>
       <div class="card">
-        <h2>勤怠を入れる</h2>
+        <div class="card-head"><h2>勤怠を入れる</h2>
+          <div class="seg" id="aMode"><button data-m="one" class="on">1人ずつ</button><button data-m="list">一覧で入力（時給の人）</button></div></div>
         <div class="form att-pick">
           <label>事業部<select id="aBiz"><option value="">すべての事業</option></select></label>
-          <label>人（✓＝この月入力済み）<select id="aPerson"></select></label>
-          <div class="att-nav"><button class="ghost" id="aPrev">‹ 前の人</button><button class="ghost" id="aNextBtn">次の人 ›</button></div>
+          <label class="one-only">人（✓＝この月入力済み）<select id="aPerson"></select></label>
+          <div class="att-nav one-only"><button class="ghost" id="aPrev">‹ 前の人</button><button class="ghost" id="aNextBtn">次の人 ›</button></div>
         </div>
-        <div id="attWho" class="att-who"></div>
-        <div id="attForm" class="form"></div>
-        <p class="att-save"><button class="primary" id="saveAtt">保存</button>
-          <label class="chk"><input type="checkbox" id="aAuto" checked> 保存したら次の人へ</label>
-          <span id="attMsg" class="small muted"></span></p>
+        <div class="one-only">
+          <div id="attWho" class="att-who"></div>
+          <div id="attForm" class="form"></div>
+          <p class="att-save"><button class="primary" id="saveAtt">保存</button>
+            <label class="chk"><input type="checkbox" id="aAuto" checked> 保存したら次の人へ</label>
+            <span id="attMsg" class="small muted"></span></p>
+        </div>
+        <div class="list-only" hidden>
+          <p class="muted small">時給のある人（アルバイト・時給制の業務委託）が全員出ます。Enter で下の人へ。変えた行だけ保存します。</p>
+          <div class="tbl-wrap"><table class="tbl grid-in" id="attGrid"></table></div>
+          <p class="att-save"><button class="primary" id="saveGrid">まとめて保存</button> <span id="gridMsg" class="small muted"></span></p>
+        </div>
         <p class="muted small">時間は 7.5 のように入れます。アルバイトの「勤務時間」は残業・深夜・休日も含めた合計で、残業・深夜・休日は割増分だけ足します。時給制の業務委託は 勤務時間 × 時給 ＋ 交通費。交通費は実費（空なら人員の定額）。所得税・住民税は空なら自動、入れればその額にします。</p>
       </div>
       <div class="card">

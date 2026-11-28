@@ -236,6 +236,42 @@ const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残
 const ATT_FEE_COLS = ['出勤日数', '勤務時間', '臨時手当', 'その他控除', '交通費'];
 const ATT_LABEL = { 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
 $('aBiz').onchange = () => { state.attPerson = null; renderAtt(); };
+// 1人ずつ／一覧（時給の人）の切り替え。選んだ方を覚えておく
+state.attMode = store.get('kyAttMode', 'one');
+document.querySelectorAll('#aMode button').forEach(b => b.onclick = () => {
+  if (state.attMode === 'list' && gridDirty() && !confirm('保存していない入力があります。切り替えますか？')) return;
+  state.attMode = b.dataset.m; store.set('kyAttMode', state.attMode); renderAtt();
+});
+const GRID_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['交通費', '交通費'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除']];
+const FEE_OFF = ['残業時間', '深夜時間', '休日時間']; // 時給制の業務委託は使わない
+const gridDirty = () => [...$('attGrid').querySelectorAll('input')].some(i => i.value !== i.defaultValue);
+function renderGrid(list, att, fixed) {
+  const hourly = list.filter(p => Number(p.時給) > 0);
+  $('attGrid').innerHTML = `<thead><tr><th>氏名</th><th>時給</th>${GRID_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`
+    + hourly.map(p => { const a = att[p.ID] || {}, fee = p.区分 === '業務委託';
+      return `<tr data-id="${esc(p.ID)}"><td>${a.人ID ? '✓ ' : ''}${esc(p.氏名)}<div class="muted small">${fee ? '委託（時給）' : p.区分}・${esc(p.所属事業)}</div></td><td>${yen(p.時給)}</td>`
+        + GRID_COLS.map(c => { const off = fee && FEE_OFF.includes(c[0]); return `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${off ? '' : esc(a[c[0]] == null ? '' : a[c[0]])}" ${fixed || off ? 'disabled' : ''}></td>`; }).join('') + '</tr>'; }).join('')
+    + (hourly.length ? '' : `<tr><td colspan="${GRID_COLS.length + 2}" class="empty">時給のある人がいません（人員で時給を入れてください）</td></tr>`) + '</tbody>';
+  $('saveGrid').disabled = fixed || !hourly.length;
+  $('gridMsg').textContent = fixed ? 'この月は確定済みです' : `${hourly.filter(p => att[p.ID]).length} / ${hourly.length} 人 入力済み`;
+  // Enter で同じ列の下の人へ
+  $('attGrid').querySelectorAll('input').forEach(i => i.onkeydown = e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    const tr = i.closest('tr').nextElementSibling, nx = tr && tr.querySelector(`[data-k="${i.dataset.k}"]:not([disabled])`);
+    if (nx) { nx.focus(); nx.select(); }
+  });
+}
+$('saveGrid').onclick = () => {
+  const rows = [...$('attGrid').querySelectorAll('tbody tr[data-id]')].filter(tr => [...tr.querySelectorAll('input')].some(i => i.value !== i.defaultValue)).map(tr => {
+    const o = { 人ID: tr.dataset.id };
+    tr.querySelectorAll('input:not([disabled])').forEach(i => o[i.dataset.k] = numOrBlank(i.value));
+    return o;
+  });
+  if (!rows.length) { $('gridMsg').textContent = '変えたところがありません'; return; }
+  $('gridMsg').textContent = `${rows.length}人分を保存中…`;
+  api('saveAttendance', state.ym, rows).then(() => loadMonth()).then(() => { $('gridMsg').textContent = `${rows.length}人分を保存しました　` + $('gridMsg').textContent; })
+    .catch(e => { if (e.message !== 'auth') $('gridMsg').textContent = e.message; });
+};
 $('aPerson').onchange = () => { state.attPerson = $('aPerson').value; renderAtt(); };
 const attList = () => {
   const d = state.month, biz = $('aBiz').value, att = {};
@@ -254,6 +290,11 @@ function renderAtt() {
   const d = state.month; if (!d) return;
   const att = {}; d.att.forEach(a => att[a.人ID] = a);
   const list = attList();
+  const isList = state.attMode === 'list';
+  document.querySelectorAll('#aMode button').forEach(b => b.classList.toggle('on', b.dataset.m === state.attMode));
+  document.querySelectorAll('#tab-att .one-only').forEach(e => e.hidden = isList);
+  document.querySelectorAll('#tab-att .list-only').forEach(e => e.hidden = !isList);
+  if (isList) renderGrid(list, att, d.fixed);
   if (!list.some(p => p.ID === state.attPerson)) state.attPerson = list[0] ? list[0].ID : null;
   $('aPerson').innerHTML = list.map(p => `<option value="${esc(p.ID)}">${att[p.ID] ? '✓ ' : '　'}${esc(p.氏名)}（${p.区分 === '業務委託' ? '委託・時給' : p.区分}）</option>`).join('') || '<option value="">対象の人がいません</option>';
   if (state.attPerson) $('aPerson').value = state.attPerson;

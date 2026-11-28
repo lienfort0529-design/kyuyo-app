@@ -207,3 +207,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .mgr-top { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 6px; align-items: center; }
 .mgr-biz { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 @media (max-width: 640px) { .att-pick { grid-template-columns: 1fr; } .mgr-top { grid-template-columns: 1fr 1fr; } }
+.grid-in td .small { font-size: 11px; white-space: nowrap; }
+#attGrid input { width: 72px; }
+#attGrid td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
