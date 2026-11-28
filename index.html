@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>給与管理</title>
+<meta name="theme-color" content="#1f2a3c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="給与">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<section id="login" class="login" hidden>
+  <div class="login-box">
+    <h1>給与管理</h1>
+    <p>合言葉を入れてください</p>
+    <input id="pass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="loginBtn" class="primary">入る</button>
+    <p id="loginErr" class="err"></p>
+  </div>
+</section>
+
+<div id="shell" hidden>
+  <header class="top">
+    <h1>給与管理</h1>
+    <nav class="tabs">
+      <button data-tab="month" class="on">月次</button>
+      <button data-tab="att">勤怠</button>
+      <button data-tab="fee">業務委託</button>
+      <button data-tab="people">人員</button>
+      <button data-tab="year">年間</button>
+      <button data-tab="set">設定</button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="bar" id="ymBar">
+      <button class="ghost" id="prevM" aria-label="前の月">‹</button>
+      <input type="month" id="ym">
+      <button class="ghost" id="nextM" aria-label="次の月">›</button>
+      <span id="fixedTag" class="tag" hidden>確定済み</span>
+      <span class="muted small" id="status"></span>
+    </div>
+
+    <!-- 月次 -->
+    <section id="tab-month">
+      <div class="tiles">
+        <div class="tile"><div class="k">総支給</div><div class="v" id="tGross">—</div><div class="d" id="tGrossD"></div></div>
+        <div class="tile"><div class="k">控除（所得税・住民税など）</div><div class="v" id="tDed">—</div><div class="d" id="tDedD"></div></div>
+        <div class="tile profit"><div class="k">差引支給（振込額）</div><div class="v" id="tNet">—</div><div class="d" id="tNetD"></div></div>
+      </div>
+      <div id="monthNotice"></div>
+      <div class="card">
+        <div class="card-head">
+          <h2>事業別の人件費</h2>
+        </div>
+        <div class="tbl-wrap"><table class="tbl" id="bizTbl"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>一覧</h2>
+          <div class="bar" style="margin:0">
+            <input id="mSearch" type="search" placeholder="名前で探す">
+            <select id="mKind"><option value="">すべての区分</option><option>社員</option><option>アルバイト</option><option>業務委託</option></select>
+            <select id="mBiz"><option value="">すべての事業</option></select>
+            <button class="ghost" id="printAll">明細をまとめて印刷</button>
+            <button class="primary" id="fixBtn">この月を確定</button>
+          </div>
+        </div>
+        <div class="tbl-wrap"><table class="tbl click" id="monthTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- 勤怠 -->
+    <section id="tab-att" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>勤怠（社員・アルバイト）</h2>
+          <div class="bar" style="margin:0">
+            <input id="aSearch" type="search" placeholder="名前で探す">
+            <select id="aBiz"><option value="">すべての事業</option></select>
+            <button class="primary" id="saveAtt">保存</button>
+          </div>
+        </div>
+        <p class="muted small">時間は 7.5 のように入れます。アルバイトの「勤務時間」は残業・深夜・休日も含めた合計で、残業・深夜・休日は割増分だけ足します。所得税・住民税は空なら自動、入れればその額にします。</p>
+        <div class="tbl-wrap"><table class="tbl grid-in" id="attTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- 業務委託 -->
+    <section id="tab-fee" hidden>
+      <div class="card">
+        <h2>報酬を手入力で足す</h2>
+        <p class="muted small">住宅設備・回線など、明細の自動入力がまだない事業はここで入れます。</p>
+        <div class="form">
+          <label>人<select id="fPerson"></select></label>
+          <label>事業<select id="fBiz"></select></label>
+          <label>項目<input id="fItem" placeholder="例：成約報酬"></label>
+          <label>件数<input id="fQty" type="number" inputmode="numeric"></label>
+          <label>単価<input id="fPrice" type="number" inputmode="numeric"></label>
+          <label>金額（空＝件数×単価）<input id="fAmt" type="number" inputmode="numeric"></label>
+          <button class="primary" id="addFee">足す</button>
+        </div>
+        <p class="err" id="feeErr"></p>
+      </div>
+      <div class="card">
+        <h2>この月の報酬</h2>
+        <div id="stNote"></div>
+        <div class="tbl-wrap"><table class="tbl" id="feeTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- 人員 -->
+    <section id="tab-people" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>人員 <span class="muted small" id="pCount"></span></h2>
+          <div class="bar" style="margin:0">
+            <input id="pSearch" type="search" placeholder="名前・IDで探す">
+            <select id="pKind"><option value="">すべての区分</option><option>社員</option><option>アルバイト</option><option>業務委託</option></select>
+            <select id="pBiz"><option value="">すべての事業</option></select>
+            <select id="pState"><option value="在籍">在籍</option><option value="退職">退職</option><option value="">すべて</option></select>
+            <button class="primary" id="newPerson">＋ 追加</button>
+          </div>
+        </div>
+        <div class="tbl-wrap"><table class="tbl click" id="peopleTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- 年間 -->
+    <section id="tab-year" hidden>
+      <div class="bar">
+        <select id="yYear"></select>
+        <div class="seg" id="yMetric">
+          <button data-m="gross" class="on">総支給</button>
+          <button data-m="tax">所得税</button>
+          <button data-m="resident">住民税</button>
+          <button data-m="net">差引支給</button>
+        </div>
+        <span class="muted small" id="yNote"></span>
+      </div>
+      <div class="card">
+        <h2>人別・支払月別</h2>
+        <div class="tbl-wrap"><table class="tbl" id="yearTbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>事業別の人件費（対象月）</h2>
+        <div class="tbl-wrap"><table class="tbl" id="yBizTbl"></table></div>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <section id="tab-set" hidden>
+      <div class="card">
+        <h2>計算の設定</h2>
+        <div class="form-list" id="setList"></div>
+        <button class="primary" id="saveSet">保存</button> <span class="muted small" id="setMsg"></span>
+      </div>
+      <div class="card">
+        <h2>事業</h2>
+        <p class="muted small">1行に1つ。人員の「所属事業」と業務委託の「事業」に出ます。</p>
+        <textarea id="bizText" rows="8"></textarea>
+        <p><button class="primary" id="saveBiz">保存</button> <span class="muted small" id="bizMsg"></span></p>
+      </div>
+      <div class="card">
+        <button class="ghost" id="logout">ログアウト</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 人員の編集 -->
+<dialog id="pDlg">
+  <form method="dialog" class="dlg">
+    <h2 id="pDlgTitle">人員</h2>
+    <div class="form">
+      <label>氏名<input name="氏名" required></label>
+      <label>区分<select name="区分"><option>社員</option><option>アルバイト</option><option>業務委託</option></select></label>
+      <label>所属事業<select name="所属事業"></select></label>
+      <label>状態<select name="状態"><option>在籍</option><option>退職</option></select></label>
+      <label data-k="社員">基本給（月）<input name="基本給" type="number" inputmode="numeric"></label>
+      <label data-k="アルバイト">時給<input name="時給" type="number" inputmode="numeric"></label>
+      <label data-k="社員 アルバイト">固定手当（月）<input name="固定手当" type="number" inputmode="numeric"></label>
+      <label data-k="社員 アルバイト">通勤手当（月・非課税）<input name="通勤手当" type="number" inputmode="numeric"></label>
+      <label data-k="社員">残業単価（空＝自動）<input name="残業単価" type="number" inputmode="numeric"></label>
+      <label data-k="社員 アルバイト">税区分<select name="税区分"><option value="甲">甲（扶養控除等申告書あり）</option><option value="乙">乙（なし・副業など）</option></select></label>
+      <label data-k="社員 アルバイト">扶養人数<input name="扶養人数" type="number" inputmode="numeric" min="0"></label>
+      <label data-k="社員 アルバイト">住民税（月額・特別徴収）<input name="住民税" type="number" inputmode="numeric"></label>
+      <label data-k="業務委託">源泉徴収<select name="源泉"><option value="なし">なし</option><option value="一般">一般（10.21%）</option><option value="外交員">外交員（12万円を引いて10.21%）</option></select></label>
+      <label data-k="業務委託">受託者ID（「給与管理」の明細のID）<input name="受託者ID"></label>
+      <label>入社日（契約開始）<input name="入社日" type="date"></label>
+      <label>退職日（契約終了）<input name="退職日" type="date"></label>
+      <label class="wide">メモ<input name="メモ"></label>
+    </div>
+    <p class="err" id="pErr"></p>
+    <div class="dlg-acts">
+      <button type="button" class="ghost danger" id="pDel">削除</button>
+      <span style="flex:1"></span>
+      <button type="button" class="ghost" id="pCancel">閉じる</button>
+      <button type="button" class="primary" id="pSave">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 給与明細 -->
+<div id="slipView" hidden>
+  <div class="slip-bar no-print">
+    <button class="ghost" id="slipClose">‹ 戻る</button>
+    <span style="flex:1"></span>
+    <button class="primary" id="slipPrint">印刷・PDF</button>
+  </div>
+  <div id="slips"></div>
+</div>
+
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>

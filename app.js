@@ -1,0 +1,311 @@
+// 給与管理（GitHub Pages）。データは Apps Script「給与管理API」
+const API_URL = 'https://script.google.com/macros/s/AKfycbzfDB7qWwrDIopBHLIH34zLu9vflIpP0dejBXhr14lSZSXCole3aM1YYYiBa0GsMoKYrg/exec';
+const KEY = { pass: 'kyPass', tab: 'kyTab' }; // localStorage は他のアプリと同じオリジンなので ky〜
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+const $ = id => document.getElementById(id);
+const yen = n => (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n || 0)).toLocaleString('ja-JP');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const shiftYm = (ym, k) => { const d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1 + k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+const ymJa = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
+const numOrBlank = v => v === '' || v == null ? '' : Number(v);
+
+function api(fn, ...args) {
+  if (!API_URL) return Promise.reject(new Error('API の URL がまだ入っていません（app.js の API_URL）'));
+  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args, pass: store.get(KEY.pass, '') }) })
+    .then(r => r.json()).then(o => {
+      if (o.auth) { showLogin('合言葉が違います'); throw new Error('auth'); }
+      if (o.error) throw new Error(o.error);
+      return o.result;
+    });
+}
+const say = (msg, err) => { $('status').textContent = msg || ''; $('status').className = 'small ' + (err ? 'err' : 'muted'); };
+const fail = e => { if (e.message !== 'auth') say(e.message, true); };
+
+// ===== 状態 =====
+const now = new Date();
+const state = { ym: now.getFullYear() + '-' + pad(now.getMonth() + 1), tab: 'month', people: [], biz: [], settings: {}, month: null, year: now.getFullYear(), metric: 'gross', annual: null };
+const byId = id => state.people.find(p => p.ID === id) || {};
+
+// ===== 入口 =====
+function showLogin(msg) { $('shell').hidden = true; $('login').hidden = false; $('loginErr').textContent = msg || ''; $('pass').focus(); }
+$('loginBtn').onclick = () => {
+  store.set(KEY.pass, $('pass').value.trim());
+  $('loginErr').textContent = '確認中…';
+  api('init').then(d => { $('login').hidden = true; start(d); }).catch(e => { if (e.message !== 'auth') $('loginErr').textContent = e.message; });
+};
+$('pass').onkeydown = e => { if (e.key === 'Enter') $('loginBtn').click(); };
+$('logout').onclick = () => { store.del(KEY.pass); showLogin(); };
+
+function start(d) {
+  $('shell').hidden = false;
+  setInit(d);
+  $('ym').value = state.ym;
+  const ys = []; for (let y = 2026; y <= now.getFullYear() + 1; y++) ys.push(y);
+  $('yYear').innerHTML = ys.map(y => `<option value="${y}">${y}年（支払った年）</option>`).join('');
+  $('yYear').value = state.year;
+  showTab(store.get(KEY.tab, 'month'));
+}
+function setInit(d) {
+  state.people = d.people; state.biz = d.biz; state.settings = d.settings;
+  const opts = '<option value="">すべての事業</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
+  ['mBiz', 'aBiz', 'pBiz'].forEach(id => { const v = $(id).value; $(id).innerHTML = opts; $(id).value = v; });
+  $('fBiz').innerHTML = '<option value="">（所属事業）</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
+  document.querySelector('#pDlg [name=所属事業]').innerHTML = d.biz.map(b => `<option>${esc(b)}</option>`).join('');
+}
+
+// ===== タブ =====
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t) {
+  state.tab = t; store.set(KEY.tab, t);
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === t));
+  ['month', 'att', 'fee', 'people', 'year', 'set'].forEach(k => $('tab-' + k).hidden = k !== t);
+  $('ymBar').hidden = !['month', 'att', 'fee'].includes(t);
+  if (['month', 'att', 'fee'].includes(t)) loadMonth();
+  if (t === 'people') renderPeople();
+  if (t === 'year') loadYear();
+  if (t === 'set') renderSettings();
+}
+
+// ===== 月 =====
+$('ym').onchange = () => { if ($('ym').value) { state.ym = $('ym').value; loadMonth(); } };
+$('prevM').onclick = () => { state.ym = shiftYm(state.ym, -1); $('ym').value = state.ym; loadMonth(); };
+$('nextM').onclick = () => { state.ym = shiftYm(state.ym, 1); $('ym').value = state.ym; loadMonth(); };
+
+function loadMonth() {
+  const ym = state.ym;
+  say('読み込み中…');
+  return api('month', ym).then(d => {
+    if (ym !== state.ym) return;
+    state.month = d; say('');
+    $('fixedTag').hidden = !d.fixed;
+    if (d.fixed) $('fixedTag').textContent = '確定済み ' + d.fixedAt;
+    renderMonth(); renderAtt(); renderFee();
+  }).catch(fail);
+}
+
+// ===== 月次 =====
+['mSearch', 'mKind', 'mBiz'].forEach(id => $(id).oninput = renderMonth);
+function filterRows(rows, q, kind, biz) {
+  q = q.trim();
+  return rows.filter(r => (!q || r.name.includes(q) || r.id.includes(q)) && (!kind || r.kind === kind) && (!biz || r.biz === biz || (r.bizSplit || []).some(b => b.biz === biz)));
+}
+function renderMonth() {
+  const d = state.month; if (!d) return;
+  const all = d.rows;
+  const sum = k => all.reduce((s, r) => s + (r[k] || 0), 0);
+  const cnt = k => all.filter(r => r.kind === k).length;
+  $('tGross').textContent = yen(sum('gross'));
+  $('tGrossD').textContent = `社員 ${cnt('社員')}・アルバイト ${cnt('アルバイト')}・業務委託 ${cnt('業務委託')} 人`;
+  $('tDed').textContent = yen(sum('dedTotal'));
+  $('tDedD').textContent = `所得税 ${yen(sum('tax'))}・住民税 ${yen(sum('resident'))}`;
+  $('tNet').textContent = yen(sum('net'));
+  $('tNetD').textContent = `支給日 ${all[0] ? all[0].payDate : '—'}`;
+  const need = all.filter(r => r.needTax);
+  $('monthNotice').innerHTML = (need.length ? `<div class="notice">乙欄で 88,000円以上の人は所得税を表で調べて「勤怠」に手入力してください：${need.map(r => esc(r.name)).join('、')}</div>` : '')
+    + (d.stNote ? `<div class="notice">${esc(d.stNote)}</div>` : '');
+  // 事業別
+  const biz = {};
+  all.forEach(r => (r.bizSplit || []).forEach(b => { const o = biz[b.biz] || (biz[b.biz] = { 社員: 0, アルバイト: 0, 業務委託: 0 }); o[r.kind] += b.amount; }));
+  const bk = Object.keys(biz).sort((a, b) => state.biz.indexOf(a) - state.biz.indexOf(b));
+  $('bizTbl').innerHTML = bk.length ? '<thead><tr><th>事業</th><th>社員</th><th>アルバイト</th><th>業務委託</th><th>合計</th></tr></thead><tbody>'
+    + bk.map(k => { const o = biz[k]; return `<tr><td>${esc(k)}</td><td>${yen(o.社員)}</td><td>${yen(o.アルバイト)}</td><td>${yen(o.業務委託)}</td><td><b>${yen(o.社員 + o.アルバイト + o.業務委託)}</b></td></tr>`; }).join('')
+    + `<tr class="total"><td>合計</td><td>${yen(bk.reduce((s, k) => s + biz[k].社員, 0))}</td><td>${yen(bk.reduce((s, k) => s + biz[k].アルバイト, 0))}</td><td>${yen(bk.reduce((s, k) => s + biz[k].業務委託, 0))}</td><td>${yen(sum('gross'))}</td></tr></tbody>`
+    : '<tbody><tr><td class="empty">この月のデータはまだありません</td></tr></tbody>';
+  // 一覧
+  const rows = filterRows(all, $('mSearch').value, $('mKind').value, $('mBiz').value);
+  $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
+    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td>${r.kind}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
+    + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
+  $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => openSlips([d.rows.find(r => r.id === b.dataset.slip)]));
+  $('fixBtn').textContent = d.fixed ? '確定を取り消す' : 'この月を確定';
+  $('fixBtn').className = d.fixed ? 'ghost' : 'primary';
+}
+$('printAll').onclick = () => { const d = state.month; if (d) openSlips(filterRows(d.rows, $('mSearch').value, $('mKind').value, $('mBiz').value)); };
+let fixArm = 0;
+$('fixBtn').onclick = () => {
+  const d = state.month; if (!d) return;
+  if (Date.now() - fixArm > 4000) { fixArm = Date.now(); $('fixBtn').textContent = d.fixed ? 'もう一度押すと取り消し' : 'もう一度押すと確定'; return; }
+  fixArm = 0;
+  say(d.fixed ? '取り消し中…' : '確定中…');
+  api(d.fixed ? 'unconfirmMonth' : 'confirmMonth', d.ym).then(loadMonth).catch(fail);
+};
+
+// ===== 給与明細 =====
+function openSlips(rows) {
+  rows = rows.filter(Boolean);
+  if (!rows.length) return;
+  $('slips').innerHTML = rows.map(slipHtml).join('');
+  $('slipView').hidden = false; $('shell').hidden = true;
+  window.scrollTo(0, 0);
+}
+$('slipClose').onclick = () => { $('slipView').hidden = true; $('shell').hidden = false; };
+$('slipPrint').onclick = () => window.print();
+function slipHtml(r) {
+  const isFee = r.kind === '業務委託';
+  const title = isFee ? '報酬支払明細書' : '給与明細書';
+  const payRows = r.pay.map(p => `<tr><td>${esc(p.k)}${p.note ? `<span class="muted small"> ${esc(p.note)}</span>` : ''}</td><td>${yen(p.v)}</td></tr>`).join('');
+  const ded = [[r.taxLabel, r.tax]].concat(isFee ? [] : [['住民税', r.resident]]).concat(r.other ? [['その他控除', r.other]] : []);
+  const att = r.att ? `<table class="tbl slip-t"><thead><tr><th>勤怠</th><th></th></tr></thead><tbody>
+    <tr><td>出勤日数</td><td>${r.att.days} 日</td></tr><tr><td>勤務時間</td><td>${r.att.work} 時間</td></tr>
+    <tr><td>残業時間</td><td>${r.att.ot} 時間</td></tr><tr><td>深夜時間</td><td>${r.att.night} 時間</td></tr><tr><td>休日時間</td><td>${r.att.hol} 時間</td></tr></tbody></table>` : '';
+  return `<article class="slip">
+    <header><div><h1>${title}</h1><div class="muted">${ymJa(r.ym)}分　支給日 ${r.payDate.replace(/-/g, '/')}</div></div>
+      <div class="r"><div class="nm">${esc(r.name)} 様</div><div class="muted small">${esc(r.id)}・${r.kind}・${esc(r.biz)}</div></div></header>
+    <div class="slip-grid">
+      <table class="tbl slip-t"><thead><tr><th>支給</th><th></th></tr></thead><tbody>${payRows}<tr class="total"><td>${isFee ? '報酬合計' : '総支給額'}</td><td>${yen(r.gross)}</td></tr></tbody></table>
+      <table class="tbl slip-t"><thead><tr><th>控除</th><th></th></tr></thead><tbody>${ded.map(x => `<tr><td>${x[0]}</td><td>${yen(x[1])}</td></tr>`).join('')}<tr class="total"><td>控除合計</td><td>${yen(r.dedTotal)}</td></tr></tbody></table>
+      ${att}
+    </div>
+    <div class="slip-net"><span>差引支給額</span><b>${yen(r.net)}</b></div>
+    <footer class="muted small">${esc(r.company || '')}${isFee ? '' : '　課税対象額 ' + yen(r.taxable)}</footer>
+  </article>`;
+}
+
+// ===== 勤怠 =====
+const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
+['aSearch', 'aBiz'].forEach(id => $(id).oninput = renderAtt);
+function renderAtt() {
+  const d = state.month; if (!d) return;
+  const q = $('aSearch').value.trim(), biz = $('aBiz').value;
+  const att = {}; d.att.forEach(a => att[a.人ID] = a);
+  const list = state.people.filter(p => p.区分 !== '業務委託' && (p.状態 === '在籍' || att[p.ID]) && (!q || p.氏名.includes(q)) && (!biz || p.所属事業 === biz));
+  $('attTbl').innerHTML = `<thead><tr><th>氏名</th><th>区分</th>${ATT_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`
+    + list.map(p => { const a = att[p.ID] || {}; return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td>${p.区分}</td>${ATT_COLS.map(c => `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${esc(a[c[0]] == null ? '' : a[c[0]])}" ${d.fixed ? 'disabled' : ''}></td>`).join('')}</tr>`; }).join('')
+    + (list.length ? '' : `<tr><td colspan="${ATT_COLS.length + 2}" class="empty">社員・アルバイトを「人員」で追加してください</td></tr>`) + '</tbody>';
+  $('saveAtt').disabled = d.fixed;
+}
+$('saveAtt').onclick = () => {
+  const rows = [...$('attTbl').querySelectorAll('tbody tr[data-id]')].map(tr => {
+    const o = { 人ID: tr.dataset.id };
+    tr.querySelectorAll('input').forEach(i => o[i.dataset.k] = numOrBlank(i.value));
+    return o;
+  });
+  say('保存中…');
+  api('saveAttendance', state.ym, rows).then(() => { say('保存しました'); return loadMonth(); }).catch(fail);
+};
+
+// ===== 業務委託 =====
+function renderFee() {
+  const d = state.month; if (!d) return;
+  const fp = state.people.filter(p => p.区分 === '業務委託' && p.状態 === '在籍');
+  const cur = $('fPerson').value;
+  $('fPerson').innerHTML = fp.map(p => `<option value="${esc(p.ID)}">${esc(p.氏名)}</option>`).join('') || '<option value="">業務委託の人がいません</option>';
+  if (cur) $('fPerson').value = cur;
+  $('addFee').disabled = d.fixed;
+  $('stNote').innerHTML = d.stNote ? `<div class="notice">${esc(d.stNote)}</div>` : '';
+  const rows = d.rows.filter(r => r.kind === '業務委託');
+  const lines = [];
+  rows.forEach(r => (r.lines || []).forEach(l => lines.push(Object.assign({ name: r.name }, l))));
+  const unknown = d.statements.filter(s => !state.people.some(p => p.受託者ID === s.受託者ID));
+  $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th>元</th><th>事業</th><th>項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
+    + lines.map(l => `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>`).join('')
+    + unknown.map(s => `<tr class="na"><td>ID ${esc(s.受託者ID)}（人員に未登録）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
+    + (lines.length || unknown.length ? '' : '<tr><td colspan="8" class="empty">この月の報酬はまだありません</td></tr>') + '</tbody>';
+  $('feeTbl').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = '本当に削除'; return; }
+    api('deleteFee', b.dataset.del).then(loadMonth).catch(fail);
+  });
+}
+$('addFee').onclick = () => {
+  $('feeErr').textContent = '';
+  const f = { 年月: state.ym, 人ID: $('fPerson').value, 事業: $('fBiz').value, 項目: $('fItem').value.trim(), 件数: numOrBlank($('fQty').value), 単価: numOrBlank($('fPrice').value), 金額: numOrBlank($('fAmt').value) };
+  api('addFee', f).then(() => { ['fItem', 'fQty', 'fPrice', 'fAmt'].forEach(id => $(id).value = ''); return loadMonth(); }).catch(e => { if (e.message !== 'auth') $('feeErr').textContent = e.message; });
+};
+
+// ===== 人員 =====
+['pSearch', 'pKind', 'pBiz', 'pState'].forEach(id => $(id).oninput = renderPeople);
+function renderPeople() {
+  const q = $('pSearch').value.trim(), k = $('pKind').value, b = $('pBiz').value, s = $('pState').value;
+  const list = state.people.filter(p => (!q || p.氏名.includes(q) || p.ID.includes(q) || p.受託者ID.includes(q)) && (!k || p.区分 === k) && (!b || p.所属事業 === b) && (!s || p.状態 === s));
+  $('pCount').textContent = `${list.length} / ${state.people.length} 人`;
+  $('peopleTbl').innerHTML = '<thead><tr><th>氏名</th><th>ID</th><th>区分</th><th>所属事業</th><th>基本給・時給</th><th>税区分・源泉</th><th>住民税</th><th>状態</th></tr></thead><tbody>'
+    + list.map(p => `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td class="l">${esc(p.ID)}${p.受託者ID ? ` / ${esc(p.受託者ID)}` : ''}</td><td class="l">${p.区分}</td><td class="l">${esc(p.所属事業)}</td>
+      <td>${p.区分 === '社員' ? yen(p.基本給) : p.区分 === 'アルバイト' ? yen(p.時給) + '/時' : '—'}</td>
+      <td class="l">${p.区分 === '業務委託' ? '源泉 ' + p.源泉 : p.税区分 + '欄・扶養 ' + (p.扶養人数 || 0)}</td><td>${p.区分 === '業務委託' ? '—' : yen(p.住民税)}</td><td class="l">${p.状態}</td></tr>`).join('')
+    + (list.length ? '' : '<tr><td colspan="8" class="empty">該当する人がいません</td></tr>') + '</tbody>';
+  $('peopleTbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => editPerson(byId(tr.dataset.id)));
+}
+$('newPerson').onclick = () => editPerson({ 区分: '社員', 状態: '在籍', 税区分: '甲', 源泉: 'なし', 所属事業: state.biz[0] });
+let editing = null, delArm = 0;
+function editPerson(p) {
+  editing = p;
+  const f = document.querySelector('#pDlg form');
+  f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
+  $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
+  $('pDel').hidden = !p.ID; $('pDel').textContent = '削除'; $('pErr').textContent = '';
+  kindFields(); $('pDlg').showModal();
+}
+function kindFields() {
+  const k = document.querySelector('#pDlg [name=区分]').value;
+  document.querySelectorAll('#pDlg [data-k]').forEach(l => l.hidden = !l.dataset.k.split(' ').includes(k));
+}
+document.querySelector('#pDlg [name=区分]').onchange = kindFields;
+$('pCancel').onclick = () => $('pDlg').close();
+$('pSave').onclick = () => {
+  const p = Object.assign({}, editing);
+  document.querySelectorAll('#pDlg [name]').forEach(el => { if (!el.closest('[hidden]')) p[el.name] = el.type === 'number' ? numOrBlank(el.value) : el.value.trim(); });
+  $('pErr').textContent = '保存中…';
+  api('savePerson', p).then(saved => {
+    const i = state.people.findIndex(x => x.ID === saved.ID);
+    if (i >= 0) state.people[i] = saved; else state.people.push(saved);
+    $('pDlg').close(); renderPeople();
+  }).catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
+};
+$('pDel').onclick = () => {
+  if (Date.now() - delArm > 4000) { delArm = Date.now(); $('pDel').textContent = 'もう一度押すと削除'; return; }
+  api('deletePerson', editing.ID).then(() => { state.people = state.people.filter(x => x.ID !== editing.ID); $('pDlg').close(); renderPeople(); })
+    .catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
+};
+
+// ===== 年間 =====
+$('yYear').onchange = () => { state.year = Number($('yYear').value); loadYear(); };
+document.querySelectorAll('#yMetric button').forEach(b => b.onclick = () => {
+  state.metric = b.dataset.m;
+  document.querySelectorAll('#yMetric button').forEach(x => x.classList.toggle('on', x === b));
+  renderYear();
+});
+function loadYear() {
+  $('yNote').textContent = '読み込み中…';
+  api('annual', state.year).then(d => { state.annual = d; renderYear(); }).catch(e => { if (e.message !== 'auth') $('yNote').textContent = e.message; });
+}
+function renderYear() {
+  const d = state.annual; if (!d) return;
+  $('yNote').textContent = (d.lag ? '翌月払い：支払月の前の月の給与で数えています。' : '') + (d.unfixed.length ? `未確定（その場で計算）：${d.unfixed.map(ymJa).join('、')}` : '');
+  const m = state.metric, mons = d.months;
+  const people = d.people.slice().sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, 'ja'));
+  const colSum = pay => people.reduce((s, p) => s + ((p.m[pay] || {})[m] || 0), 0);
+  $('yearTbl').innerHTML = `<thead><tr><th>氏名</th><th>区分</th>${mons.map(x => `<th>${Number(x.pay.slice(5))}月</th>`).join('')}<th>合計</th></tr></thead><tbody>`
+    + people.map(p => `<tr><td>${esc(p.name)}</td><td class="l">${p.kind}</td>${mons.map(x => `<td>${p.m[x.pay] ? yen(p.m[x.pay][m]) : '<span class="muted">—</span>'}</td>`).join('')}<td><b>${yen(p.total[m])}</b></td></tr>`).join('')
+    + (people.length ? `<tr class="total"><td>合計</td><td></td>${mons.map(x => `<td>${yen(colSum(x.pay))}</td>`).join('')}<td>${yen(people.reduce((s, p) => s + p.total[m], 0))}</td></tr>` : `<tr><td colspan="15" class="empty">この年のデータはまだありません</td></tr>`) + '</tbody>';
+  const bk = Object.keys(d.biz).sort((a, b) => state.biz.indexOf(a) - state.biz.indexOf(b));
+  $('yBizTbl').innerHTML = `<thead><tr><th>事業</th>${mons.map(x => `<th>${Number(x.ym.slice(5))}月</th>`).join('')}<th>合計</th></tr></thead><tbody>`
+    + bk.map(k => `<tr><td>${esc(k)}</td>${mons.map(x => `<td>${d.biz[k][x.ym] ? yen(d.biz[k][x.ym]) : '<span class="muted">—</span>'}</td>`).join('')}<td><b>${yen(mons.reduce((s, x) => s + (d.biz[k][x.ym] || 0), 0))}</b></td></tr>`).join('')
+    + (bk.length ? '' : '<tr><td colspan="14" class="empty">—</td></tr>') + '</tbody>';
+}
+
+// ===== 設定 =====
+const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['会社名', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
+const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '見出し：年月・ID・事業・項目・件数・単価・金額' };
+function renderSettings() {
+  $('setList').innerHTML = SET_KEYS.map(([k, t]) => `<label><span>${k}${SET_HELP[k] ? `<br><span class="muted small">${SET_HELP[k]}</span>` : ''}</span><input data-k="${k}" type="${t}" step="any" value="${esc(state.settings[k])}"></label>`).join('');
+  $('bizText').value = state.biz.join('\n');
+}
+$('saveSet').onclick = () => {
+  const o = {}; $('setList').querySelectorAll('input').forEach(i => o[i.dataset.k] = i.type === 'number' ? Number(i.value) : i.value.trim());
+  $('setMsg').textContent = '保存中…';
+  api('saveSettings', o).then(s => { state.settings = s; $('setMsg').textContent = '保存しました'; }).catch(e => { if (e.message !== 'auth') $('setMsg').textContent = e.message; });
+};
+$('saveBiz').onclick = () => {
+  $('bizMsg').textContent = '保存中…';
+  api('saveBiz', $('bizText').value.split('\n')).then(list => { state.biz = list; setInit({ people: state.people, biz: list, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
+    .catch(e => { if (e.message !== 'auth') $('bizMsg').textContent = e.message; });
+};
+
+// ===== 起動 =====
+if (store.get(KEY.pass, '')) api('init').then(start).catch(e => { if (e.message !== 'auth') showLogin(e.message); });
+else showLogin();
