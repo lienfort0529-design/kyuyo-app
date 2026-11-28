@@ -310,8 +310,8 @@ function slipHtml(r) {
 // ===== 勤怠 =====
 const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['インセンティブ', 'インセンティブ'], ['その他控除', 'その他控除'], ['交通費', '交通費'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
 // 事業部で絞って人を選び、1人ずつ入れる。業務委託（時給制）は使う欄だけ出す
-const ATT_FEE_COLS = ['出勤日数', '勤務時間', 'インセンティブ', '臨時手当', 'その他控除', '交通費'];
-const ATT_LABEL = { 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当（業務委託は調整額）', インセンティブ: 'インセンティブ', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
+const ATT_FEE_COLS = ['時給', '出勤日数', '勤務時間', 'インセンティブ', '臨時手当', 'その他控除', '交通費'];
+const ATT_LABEL = { 時給: 'この月の時給（空＝人員の時給）', 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当（業務委託は調整額）', インセンティブ: 'インセンティブ', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
 $('aBiz').onchange = () => { state.attPerson = null; renderAtt(); };
 // 1人ずつ／一覧（時給の人）の切り替え。選んだ方を覚えておく
 state.attMode = store.get('kyAttMode', 'one');
@@ -326,7 +326,7 @@ function renderGrid(list, att, fixed) {
   const hourly = list.filter(p => Number(p.時給) > 0);
   $('attGrid').innerHTML = `<thead><tr><th>氏名</th><th>時給</th>${GRID_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>`
     + hourly.map(p => { const a = att[p.ID] || {}, fee = p.区分 === '業務委託';
-      return `<tr data-id="${esc(p.ID)}"><td>${a.人ID ? '✓ ' : ''}${esc(p.氏名)}<div class="muted small">${fee ? '委託（時給）' : p.区分}・${esc(p.所属事業)}</div></td><td>${yen(p.時給)}</td>`
+      return `<tr data-id="${esc(p.ID)}"><td>${a.人ID ? '✓ ' : ''}${esc(p.氏名)}<div class="muted small">${fee ? '委託（時給）' : p.区分}・${esc(p.所属事業)}</div></td><td><input type="number" step="any" inputmode="decimal" data-k="時給" value="${esc(a.時給 == null ? '' : a.時給)}" placeholder="${esc(p.時給)}" ${fixed ? 'disabled' : ''}></td>`
         + GRID_COLS.map(c => { const off = fee && FEE_OFF.includes(c[0]); return `<td><input type="number" step="any" inputmode="decimal" data-k="${c[0]}" value="${off ? '' : esc(a[c[0]] == null ? '' : a[c[0]])}" ${fixed || off ? 'disabled' : ''}></td>`; }).join('') + '</tr>'; }).join('')
     + (hourly.length ? '' : `<tr><td colspan="${GRID_COLS.length + 2}" class="empty">時給のある人がいません（人員で時給を入れてください）</td></tr>`) + '</tbody>';
   $('saveGrid').disabled = fixed || !hourly.length;
@@ -377,8 +377,8 @@ function renderAtt() {
   if (state.attPerson) $('aPerson').value = state.attPerson;
   const p = list.find(x => x.ID === state.attPerson), a = (p && att[p.ID]) || {};
   $('attWho').innerHTML = p ? `<b>${esc(p.氏名)}</b> <span class="muted small">${esc(p.受託者ID || p.ID)}・${p.区分}・${esc(p.所属事業)}${p.時給 ? '・時給 ' + yen(p.時給) : ''}${p.基本給 ? '・基本給 ' + yen(p.基本給) : ''}${p.通勤手当 ? '・交通費の定額 ' + yen(p.通勤手当) : ''}</span>` : '<span class="muted">社員・アルバイト・時給制の業務委託を「人員」で追加してください</span>';
-  const cols = !p ? [] : p.区分 === '業務委託' ? ATT_FEE_COLS : ATT_COLS.map(c => c[0]);
-  $('attForm').innerHTML = cols.map(k => `<label>${ATT_LABEL[k]}<input type="number" step="any" inputmode="decimal" data-k="${k}" value="${esc(a[k] == null ? '' : a[k])}" ${d.fixed ? 'disabled' : ''}></label>`).join('');
+  const cols = !p ? [] : p.区分 === '業務委託' ? ATT_FEE_COLS : (p.区分 === 'アルバイト' ? ['時給'] : []).concat(ATT_COLS.map(c => c[0]));
+  $('attForm').innerHTML = cols.map(k => `<label>${ATT_LABEL[k]}<input type="number" step="any" inputmode="decimal" data-k="${k}" value="${esc(a[k] == null ? '' : a[k])}"${k === '時給' && p.時給 ? ` placeholder="${esc(p.時給)}"` : ''} ${d.fixed ? 'disabled' : ''}></label>`).join('');
   $('saveAtt').disabled = d.fixed || !p;
   $('attMsg').textContent = d.fixed ? 'この月は確定済みです' : '';
   // 入力状況
