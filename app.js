@@ -174,15 +174,13 @@ async function savePdf(els) {
   if (!window.html2pdf) { alert('PDFの部品を読み込めませんでした。ネットにつないで開き直してください'); return; }
   const btn = $('slipPdfAll'), label = btn.textContent;
   btn.disabled = true;
-  const box = document.createElement('div');
-  box.className = 'pdf-box';
-  document.body.appendChild(box);
   try {
     for (let i = 0; i < els.length; i++) {
       btn.textContent = `PDFを作成中… ${i + 1}/${els.length}`;
-      box.innerHTML = ''; const wrap = document.createElement('div'); wrap.className = 'pdf-wrap'; const c = els[i].cloneNode(true); c.querySelectorAll('.no-print').forEach(x => x.remove()); wrap.appendChild(c); box.appendChild(wrap);
+      // 画面の位置・幅・スクロールに左右されないよう、写しを html2pdf にそのまま渡す（html2pdf が自分の入れ物で A4 幅に並べて画像にする）
+      const wrap = document.createElement('div'); wrap.className = 'pdf-wrap'; const c = els[i].cloneNode(true); c.querySelectorAll('.no-print').forEach(x => x.remove()); wrap.appendChild(c);
       // 画像にしてから A4 1ページに収まるように縮めて貼る（長くても幅が広くても切れない）
-      const w = html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 820, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(wrap);
+      const w = html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(wrap);
       const canvas = await w.toCanvas().get('canvas');
       const pdf = await w.toPdf().get('pdf');
       while (pdf.internal.getNumberOfPages() > 0) pdf.deletePage(1);
@@ -194,7 +192,7 @@ async function savePdf(els) {
       pdf.save(els[i].dataset.file + '.pdf');
       await new Promise(r => setTimeout(r, 400));
     }
-  } finally { box.remove(); btn.disabled = false; btn.textContent = label; }
+  } finally { btn.disabled = false; btn.textContent = label; }
 }
 const fileName = s => String(s).replace(/[\\/:*?"<>|\s]+/g, '');
 const dateJa = d => { const [y, m, dd] = d.split('-'); return `${y}年${Number(m)}月${Number(dd)}日`; };

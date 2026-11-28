@@ -171,7 +171,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 /* ===== 御支払通知書・PDF ===== */
 .slip-one { text-align: right; margin: -8px 0 8px; }
 .pdf-box { position: fixed; left: -10000px; top: 0; width: 800px; background: #fff; }
-.pdf-wrap { width: 800px; padding: 12px 20px 24px; background: #fff; display: flow-root; box-sizing: border-box; }
+.pdf-wrap { width: 780px; padding: 12px 14px 20px; background: #fff; display: flow-root; box-sizing: border-box; }
 .pdf-box .slip { border: 0; margin: 0; padding: 8px; }
 .notice .nt { text-align: center; font-size: 24px; letter-spacing: .3em; margin: 0 0 16px; border-bottom: 2px solid #1f2a3c; padding-bottom: 10px; }
 .nt-head { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
@@ -265,3 +265,9 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .notice .nt-t td, .notice .nt-t th { white-space: normal; }
 .notice .nt-t td:nth-child(n+3) { white-space: nowrap; }
 @media print { .slip { break-inside: avoid; page-break-inside: avoid; } .notice { zoom: .92; } }
+/* PDF は画面の幅に関係なく、いつも2列の形で作る */
+.pdf-wrap .notice .nt-head, .pdf-wrap .notice .nt-pay { grid-template-columns: 1fr 1fr; }
+.pdf-wrap .notice .nt-pay { grid-template-columns: 1.4fr 1fr; }
+.pdf-wrap .notice .nt-sum { width: 60%; }
+.pdf-wrap .slip { padding: 20px; }
+.pdf-wrap .slip-grid { grid-template-columns: 1fr 1fr; }
