@@ -255,7 +255,7 @@ function noticeHtml(r, n) {
   const is = (r.issuers && r.issuers[n.biz]) || r.issuer || {}, today = new Date().toISOString().slice(0, 10);
   const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}${l.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
   const taxNote = n.tax ? '' : '　※源泉徴収非該当';
-  const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_${n.biz}`);
+  const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_支払通知書${(r.notices || []).length > 1 ? '_' + n.biz : ''}`);
   return `<article class="slip notice" data-file="${esc(file)}">
     <div class="no-print slip-one">${canEdit() && n.lines.every(l => l.key) ? '<button class="ghost sm" data-edit>編集</button> ' : ''}<button class="ghost sm" data-pdf>この1枚をPDF</button></div>
     ${editPanel(r, n.lines.map(l => ({ key: l.key, name: l.item || '報酬', amount: l.amount, edited: l.edited, orig: l.orig })), [], (r.removed || []).filter(x => (x.biz || '共通') === n.biz))}
