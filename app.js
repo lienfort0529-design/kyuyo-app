@@ -62,7 +62,7 @@ function setInit(d) {
   document.querySelector('#pDlg [name=発行元]').innerHTML = '<option value="">（事業の設定に従う）</option>' + (state.issuers || []).map(x => `<option>${esc(x.name)}</option>`).join('');
   const opts = '<option value="">すべての事業</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
   ['mBiz', 'aBiz', 'pBiz'].forEach(id => { const v = $(id).value; $(id).innerHTML = opts; $(id).value = v; });
-  $('fBiz').innerHTML = '<option value="">（所属事業）</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
+  { const v = $('fBiz').value; $('fBiz').innerHTML = opts; $('fBiz').value = v; }
   document.querySelector('#pDlg [name=所属事業]').innerHTML = d.biz.map(b => `<option>${esc(b)}</option>`).join('');
 }
 
@@ -388,13 +388,63 @@ $('saveAtt').onclick = () => {
 };
 
 // ===== 業務委託 =====
+// 1人分の手入力の報酬を表で（何行でも）
+const feeList = () => { const b = $('fBiz').value; return state.people.filter(p => p.区分 === '業務委託' && p.状態 === '在籍' && (!b || inBiz(p, b))).sort((x, y) => String(x.受託者ID).localeCompare(String(y.受託者ID))); };
+$('fBiz').onchange = () => { state.feePerson = null; renderFee(); };
+$('fPerson').onchange = () => { state.feePerson = $('fPerson').value; renderFee(); };
+const moveFee = k => { const l = feeList(), i = l.findIndex(p => p.ID === state.feePerson); if (l.length) { state.feePerson = l[Math.min(l.length - 1, Math.max(0, i + k))].ID; renderFee(); } };
+$('fPrev').onclick = () => moveFee(-1);
+$('fNext').onclick = () => moveFee(1);
+const feeBizOpts = (p, sel) => { const bs = [p.所属事業].concat(kenList(p)).filter(Boolean); if (sel && !bs.includes(sel)) bs.push(sel); return bs.map(b => `<option ${b === sel ? 'selected' : ''}>${esc(b)}</option>`).join(''); };
+function feeRowHtml(p, f, fixed) {
+  const dis = fixed ? 'disabled' : '';
+  return `<tr data-id="${esc(f.ID || '')}"><td><select data-k="事業" ${dis}>${feeBizOpts(p, f.事業 || p.所属事業)}</select></td>
+    <td><input data-k="項目" value="${esc(f.項目 || '')}" placeholder="例：成約報酬" ${dis} style="width:160px"></td>
+    <td><input data-k="件数" type="number" step="any" inputmode="decimal" value="${esc(f.件数 == null ? '' : f.件数)}" ${dis}></td>
+    <td><input data-k="単価" type="number" inputmode="numeric" value="${esc(f.単価 == null ? '' : f.単価)}" ${dis}></td>
+    <td><input data-k="金額" type="number" inputmode="numeric" value="${esc(f.金額 == null || f.金額 === 0 && !f.ID ? '' : f.金額)}" placeholder="件数×単価" ${dis} style="width:110px"></td>
+    <td>${fixed ? '' : '<button class="del" data-rm>削除</button>'}</td></tr>`;
+}
+function feeTotal() {
+  let t = 0;
+  $('feeEdit').querySelectorAll('tbody tr[data-id]').forEach(tr => { const g = k => tr.querySelector(`[data-k="${k}"]`).value; t += g('金額') !== '' ? Number(g('金額')) : (Number(g('件数')) || 0) * (Number(g('単価')) || 0); });
+  const f = $('feeEdit').querySelector('tfoot td.sum'); if (f) f.textContent = yen(t);
+}
+function renderFeeEditor(p, d) {
+  const mine = d.fees.filter(f => f.人ID === p.ID);
+  $('feeEdit').innerHTML = '<thead><tr><th class="l">事業</th><th class="l">項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
+    + mine.map(f => feeRowHtml(p, f, d.fixed)).join('') + (d.fixed || mine.length ? '' : feeRowHtml(p, {}, false))
+    + `</tbody><tfoot><tr class="total"><td colspan="4">手入力の合計</td><td class="sum"></td><td></td></tr></tfoot>`;
+  $('feeEdit').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { b.closest('tr').remove(); feeTotal(); });
+  $('feeEdit').querySelectorAll('input').forEach(i => i.oninput = feeTotal);
+  feeTotal();
+  // 自動で入っている分（Webマの明細・時給・勤怠）
+  const r = d.rows.find(x => x.id === p.ID), auto = ((r && r.lines) || []).filter(l => l.src !== '手入力');
+  $('feeAuto').innerHTML = auto.length ? `<p class="small muted">自動で入っている分（ここでは直せません。明細の「編集」で直せます）：${auto.map(l => `${esc(l.item)} ${yen(l.amount)}`).join('・')}</p>` : '';
+  $('feeAddRow').disabled = $('saveFees').disabled = d.fixed;
+}
+$('feeAddRow').onclick = () => {
+  const p = byId(state.feePerson); if (!p.ID) return;
+  $('feeEdit').querySelector('tbody').insertAdjacentHTML('beforeend', feeRowHtml(p, {}, false));
+  const tr = $('feeEdit').querySelector('tbody tr:last-child');
+  tr.querySelector('[data-rm]').onclick = () => { tr.remove(); feeTotal(); };
+  tr.querySelectorAll('input').forEach(i => i.oninput = feeTotal);
+  tr.querySelector('[data-k=項目]').focus();
+};
+$('saveFees').onclick = () => {
+  const pid = state.feePerson; if (!pid) return;
+  const rows = [...$('feeEdit').querySelectorAll('tbody tr[data-id]')].map(tr => { const o = { ID: tr.dataset.id }; tr.querySelectorAll('[data-k]').forEach(el => o[el.dataset.k] = el.tagName === 'SELECT' || el.dataset.k === '項目' ? el.value.trim() : numOrBlank(el.value)); return o; });
+  $('feeErr').textContent = '保存中…';
+  api('saveFees', state.ym, pid, rows).then(() => loadMonth()).then(() => { $('feeErr').textContent = `${byId(pid).氏名} の報酬を保存しました`; })
+    .catch(e => { if (e.message !== 'auth') $('feeErr').textContent = e.message; });
+};
 function renderFee() {
   const d = state.month; if (!d) return;
-  const fp = state.people.filter(p => p.区分 === '業務委託' && p.状態 === '在籍');
-  const cur = $('fPerson').value;
-  $('fPerson').innerHTML = fp.map(p => `<option value="${esc(p.ID)}">${esc(p.氏名)}</option>`).join('') || '<option value="">業務委託の人がいません</option>';
-  if (cur) $('fPerson').value = cur;
-  $('addFee').disabled = d.fixed;
+  const fp = feeList();
+  if (!fp.some(p => p.ID === state.feePerson)) state.feePerson = fp[0] ? fp[0].ID : null;
+  const has = {}; d.fees.forEach(f => has[f.人ID] = 1);
+  $('fPerson').innerHTML = fp.map(p => `<option value="${esc(p.ID)}">${has[p.ID] ? '✓ ' : '　'}${esc(p.氏名)}（${esc(p.受託者ID)}）</option>`).join('') || '<option value="">業務委託の人がいません</option>';
+  if (state.feePerson) { $('fPerson').value = state.feePerson; renderFeeEditor(byId(state.feePerson), d); } else { $('feeEdit').innerHTML = ''; $('feeAuto').innerHTML = ''; }
   $('stNote').innerHTML = d.stNote ? `<div class="notice">${esc(d.stNote)}</div>` : '';
   const rows = d.rows.filter(r => r.kind === '業務委託');
   const lines = [];
@@ -409,11 +459,6 @@ function renderFee() {
     api('deleteFee', b.dataset.del).then(loadMonth).catch(fail);
   });
 }
-$('addFee').onclick = () => {
-  $('feeErr').textContent = '';
-  const f = { 年月: state.ym, 人ID: $('fPerson').value, 事業: $('fBiz').value, 項目: $('fItem').value.trim(), 件数: numOrBlank($('fQty').value), 単価: numOrBlank($('fPrice').value), 金額: numOrBlank($('fAmt').value) };
-  api('addFee', f).then(() => { ['fItem', 'fQty', 'fPrice', 'fAmt'].forEach(id => $(id).value = ''); return loadMonth(); }).catch(e => { if (e.message !== 'auth') $('feeErr').textContent = e.message; });
-};
 
 // ===== 人員 =====
 ['pSearch', 'pKind', 'pBiz', 'pState'].forEach(id => $(id).oninput = renderPeople);

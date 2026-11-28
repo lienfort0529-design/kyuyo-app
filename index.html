@@ -107,18 +107,16 @@
     <!-- 業務委託 -->
     <section id="tab-fee" hidden>
       <div class="card">
-        <h2>報酬を手入力で足す</h2>
-        <p class="muted small">住宅設備・回線など、明細の自動入力がまだない事業はここで入れます。</p>
-        <div class="form">
+        <h2>報酬を入れる</h2>
+        <p class="muted small">人を選ぶと、その人のこの月の報酬が出ます。「＋行を足す」で何行でも足せます。金額が空なら 件数 × 単価 で計算します。最後に「まとめて保存」。</p>
+        <div class="form att-pick">
+          <label>事業部<select id="fBiz"></select></label>
           <label>人<select id="fPerson"></select></label>
-          <label>事業<select id="fBiz"></select></label>
-          <label>項目<input id="fItem" placeholder="例：成約報酬"></label>
-          <label>件数<input id="fQty" type="number" inputmode="numeric"></label>
-          <label>単価<input id="fPrice" type="number" inputmode="numeric"></label>
-          <label>金額（空＝件数×単価）<input id="fAmt" type="number" inputmode="numeric"></label>
-          <button class="primary" id="addFee">足す</button>
+          <div class="att-nav"><button class="ghost" id="fPrev">‹ 前の人</button><button class="ghost" id="fNext">次の人 ›</button></div>
         </div>
-        <p class="err" id="feeErr"></p>
+        <div id="feeAuto"></div>
+        <div class="tbl-wrap"><table class="tbl grid-in" id="feeEdit"></table></div>
+        <p class="att-save"><button class="ghost" id="feeAddRow">＋ 行を足す</button><button class="primary" id="saveFees">まとめて保存</button><span class="small muted" id="feeErr"></span></p>
       </div>
       <div class="card">
         <h2>この月の報酬</h2>
