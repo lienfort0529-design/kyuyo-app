@@ -58,7 +58,7 @@ function start(d) {
   showTab(store.get(KEY.tab, 'month'));
 }
 function setInit(d) {
-  state.people = d.people; state.biz = d.biz; state.settings = d.settings;
+  state.people = d.people; state.biz = d.biz; state.settings = d.settings; if (d.bizInfo) state.bizInfo = d.bizInfo;
   const opts = '<option value="">すべての事業</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
   ['mBiz', 'aBiz', 'pBiz'].forEach(id => { const v = $(id).value; $(id).innerHTML = opts; $(id).value = v; });
   $('fBiz').innerHTML = '<option value="">（所属事業）</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
@@ -189,7 +189,7 @@ function noticeHtml(r, n) {
     <h1 class="nt">御 支 払 通 知 書</h1>
     <div class="nt-head">
       <table class="nt-kv"><tr><th>対象月度</th><td>${ymJa(r.ym)}度</td></tr><tr><th>受託者ID</th><td>${esc(r.code || r.id)}</td></tr>
-        <tr><th>受託者氏名</th><td><b>${esc(r.name)} 様</b></td></tr><tr><th>契約業務区分</th><td>${esc(n.contract)}</td></tr><tr><th>事業</th><td>${esc(n.biz)}</td></tr></table>
+        <tr><th>受託者氏名</th><td><b>${esc(r.name)} 様</b></td></tr>${r.bizIds && r.bizIds[n.biz] ? `<tr><th>事業部ID</th><td>${esc(r.bizIds[n.biz])}</td></tr>` : ''}${r.reg ? `<tr><th>受託者登録番号</th><td>${esc(r.reg)}</td></tr>` : ''}<tr><th>契約業務区分</th><td>${esc(n.contract)}</td></tr><tr><th>事業</th><td>${esc(n.biz)}</td></tr></table>
       <table class="nt-kv"><tr><th>発行日</th><td>${dateJa(today)}</td></tr><tr><th>発行元</th><td>${esc(is.name || '')}</td></tr><tr><th>登録番号</th><td>${esc(is.reg || '')}</td></tr>
         <tr><th>本社所在地</th><td>${esc(is.addr || '')}</td></tr><tr><th>代表</th><td>${esc(is.rep || '')}</td></tr><tr><th>連絡先</th><td>${esc(is.tel || '')}</td></tr></table>
     </div>
@@ -276,7 +276,7 @@ $('aPerson').onchange = () => { state.attPerson = $('aPerson').value; renderAtt(
 const attList = () => {
   const d = state.month, biz = $('aBiz').value, att = {};
   (d ? d.att : []).forEach(a => att[a.人ID] = a);
-  return state.people.filter(p => (p.区分 !== '業務委託' || Number(p.時給) > 0) && (p.状態 === '在籍' || att[p.ID]) && (!biz || p.所属事業 === biz))
+  return state.people.filter(p => (p.区分 !== '業務委託' || Number(p.時給) > 0) && (p.状態 === '在籍' || att[p.ID]) && (!biz || inBiz(p, biz)))
     .sort((a, b) => a.区分.localeCompare(b.区分) || a.氏名.localeCompare(b.氏名, 'ja'));
 };
 function moveAtt(k) {
@@ -357,21 +357,31 @@ $('addFee').onclick = () => {
 ['pSearch', 'pKind', 'pBiz', 'pState'].forEach(id => $(id).oninput = renderPeople);
 function renderPeople() {
   const q = $('pSearch').value.trim(), k = $('pKind').value, b = $('pBiz').value, s = $('pState').value;
-  const list = state.people.filter(p => (!q || p.氏名.includes(q) || p.ID.includes(q) || p.受託者ID.includes(q)) && (!k || p.区分 === k) && (!b || p.所属事業 === b) && (!s || p.状態 === s));
+  const hay = p => [p.氏名, p.フリガナ, p.ID, p.受託者ID, p.事業部ID, p.電話].join(' ');
+  const list = state.people.filter(p => (!q || hay(p).includes(q)) && (!k || p.区分 === k) && (!b || inBiz(p, b)) && (!s || p.状態 === s))
+    .sort((x, y) => String(x.受託者ID).localeCompare(String(y.受託者ID)));
   $('pCount').textContent = `${list.length} / ${state.people.length} 人`;
-  $('peopleTbl').innerHTML = '<thead><tr><th>氏名</th><th>ID</th><th>区分</th><th>所属事業</th><th>基本給・時給</th><th>税区分・源泉</th><th>住民税</th><th>状態</th></tr></thead><tbody>'
-    + list.map(p => `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}</td><td class="l">${esc(p.ID)}${p.受託者ID ? ` / ${esc(p.受託者ID)}` : ''}</td><td class="l">${p.区分}</td><td class="l">${esc(p.所属事業)}</td>
-      <td>${p.区分 === '社員' ? yen(p.基本給) : p.区分 === 'アルバイト' ? yen(p.時給) + '/時' : '—'}</td>
-      <td class="l">${p.区分 === '業務委託' ? '源泉 ' + p.源泉 : p.税区分 + '欄・扶養 ' + (p.扶養人数 || 0)}</td><td>${p.区分 === '業務委託' ? '—' : yen(p.住民税)}</td><td class="l">${p.状態}</td></tr>`).join('')
-    + (list.length ? '' : '<tr><td colspan="8" class="empty">該当する人がいません</td></tr>') + '</tbody>';
+  $('peopleTbl').innerHTML = '<thead><tr><th>氏名</th><th>全社ID</th><th>事業部ID</th><th>区分</th><th>所属・兼務</th><th>入社日</th><th>基本給・時給</th><th>電話</th><th>状態</th></tr></thead><tbody>'
+    + list.map(p => { const ids = bizIds(p); return `<tr data-id="${esc(p.ID)}"><td>${esc(p.氏名)}${p.フリガナ ? `<div class="muted small">${esc(p.フリガナ)}</div>` : ''}</td><td class="l">${esc(p.受託者ID)}</td>
+      <td class="l">${Object.keys(ids).map(x => `<span class="tag" title="${esc(x)}">${esc(ids[x])}</span>`).join(' ')}</td><td class="l">${p.区分}</td>
+      <td class="l">${esc(p.所属事業)}${kenList(p).length ? `<div class="muted small">兼務：${kenList(p).map(esc).join('・')}</div>` : ''}</td><td class="l">${esc(p.入社日 || '')}</td>
+      <td>${p.区分 === '社員' ? yen(p.基本給) : Number(p.時給) ? yen(p.時給) + '/時' : '—'}</td><td class="l">${esc(p.電話 || '')}</td><td class="l">${p.状態}</td></tr>`; }).join('')
+    + (list.length ? '' : '<tr><td colspan="9" class="empty">該当する人がいません</td></tr>') + '</tbody>';
   $('peopleTbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => editPerson(byId(tr.dataset.id)));
 }
 $('newPerson').onclick = () => editPerson({ 区分: '社員', 状態: '在籍', 税区分: '甲', 源泉: 'なし', 所属事業: state.biz[0] });
 let editing = null, delArm = 0;
+const kenList = p => String(p.兼務事業 || '').split(/[,、]/).map(x => x.trim()).filter(Boolean);
+const inBiz = (p, b) => p.所属事業 === b || kenList(p).includes(b);
+const bizIds = p => { const o = {}; String(p.事業部ID || '').split(',').forEach(x => { const i = x.lastIndexOf(':'); if (i > 0) o[x.slice(0, i).trim()] = x.slice(i + 1).trim(); }); return o; };
 function editPerson(p) {
   editing = p;
   const f = document.querySelector('#pDlg form');
   f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
+  const ids = bizIds(p), ken = kenList(p);
+  $('pIds').innerHTML = p.ID ? `<span>全社ID <b>${esc(p.受託者ID || '—')}</b></span>` + Object.keys(ids).map(b => `<span>${esc(b)} <b>${esc(ids[b])}</b></span>`).join('') : '<span class="muted">全社ID・事業部IDは保存すると自動で振られます</span>';
+  $('pKen').innerHTML = state.biz.map(b => `<label class="chk"><input type="checkbox" data-ken="${esc(b)}" ${ken.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join('');
+  document.querySelector('#pDlg .admin-only').hidden = state.me.role !== 'admin';
   $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
   $('pDel').hidden = !p.ID || state.me.role !== 'admin'; $('pDel').textContent = '削除'; $('pErr').textContent = '';
   $('pRetire').hidden = !p.ID || p.状態 === '退職'; $('pRetire').textContent = '退職にする';
@@ -386,6 +396,7 @@ $('pCancel').onclick = () => $('pDlg').close();
 $('pSave').onclick = () => {
   const p = Object.assign({}, editing);
   document.querySelectorAll('#pDlg [name]').forEach(el => { if (!el.closest('[hidden]')) p[el.name] = el.type === 'number' ? numOrBlank(el.value) : el.value.trim(); });
+  p.兼務事業 = [...$('pKen').querySelectorAll('[data-ken]:checked')].map(c => c.dataset.ken).filter(b => b !== p.所属事業).join(',');
   $('pErr').textContent = '保存中…';
   api('savePerson', p).then(saved => {
     const i = state.people.findIndex(x => x.ID === saved.ID);
@@ -470,7 +481,8 @@ $('saveMgr').onclick = () => {
 
 function renderSettings() {
   $('setList').innerHTML = SET_KEYS.map(([k, t]) => `<label><span>${k}${SET_HELP[k] ? `<br><span class="muted small">${SET_HELP[k]}</span>` : ''}</span><input data-k="${k}" type="${t}" step="any" value="${esc(state.settings[k])}"></label>`).join('');
-  $('bizText').value = state.biz.join('\n');
+  const info = state.bizInfo || state.biz.map(b => ({ 事業: b, 頭文字: '' }));
+  $('bizText').value = info.map(x => x.事業 + (x.頭文字 ? '=' + x.頭文字 : '')).join('\n');
 }
 $('saveSet').onclick = () => {
   const o = {}; $('setList').querySelectorAll('input').forEach(i => o[i.dataset.k] = i.type === 'number' ? Number(i.value) : i.value.trim());
@@ -479,7 +491,7 @@ $('saveSet').onclick = () => {
 };
 $('saveBiz').onclick = () => {
   $('bizMsg').textContent = '保存中…';
-  api('saveBiz', $('bizText').value.split('\n')).then(list => { state.biz = list; setInit({ people: state.people, biz: list, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
+  api('saveBiz', $('bizText').value.split('\n').filter(x => x.trim())).then(r => { state.bizInfo = r.bizInfo; setInit({ people: state.people, biz: r.biz, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
     .catch(e => { if (e.message !== 'auth') $('bizMsg').textContent = e.message; });
 };
 

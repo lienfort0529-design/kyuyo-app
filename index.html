@@ -175,7 +175,7 @@
       </div>
       <div class="card">
         <h2>事業</h2>
-        <p class="muted small">1行に1つ。人員の「所属事業」と業務委託の「事業」に出ます。</p>
+        <p class="muted small">1行に1つ、「事業名=頭文字」（例：住宅設備（大阪）=JO）。頭文字は事業部IDに使います（英字1〜4文字）。頭文字を変えても、もう振った事業部IDは変わりません。</p>
         <textarea id="bizText" rows="8"></textarea>
         <p><button class="primary" id="saveBiz">保存</button> <span class="muted small" id="bizMsg"></span></p>
       </div>
@@ -193,11 +193,28 @@
 <dialog id="pDlg">
   <form method="dialog" class="dlg">
     <h2 id="pDlgTitle">人員</h2>
+    <div id="pIds" class="p-ids"></div>
+    <h3 class="dlg-h">基本</h3>
     <div class="form">
       <label>氏名<input name="氏名" required></label>
+      <label>フリガナ<input name="フリガナ"></label>
       <label>区分<select name="区分"><option>社員</option><option>アルバイト</option><option>業務委託</option></select></label>
       <label>所属事業<select name="所属事業"></select></label>
       <label>状態<select name="状態"><option>在籍</option><option>退職</option></select></label>
+      <label>入社日（契約開始）<input name="入社日" type="date"></label>
+      <label>退職日（契約終了）<input name="退職日" type="date"></label>
+      <label>生年月日<input name="生年月日" type="date"></label>
+      <label>受託者ID＝全社ID（空なら自動で LF の次）<input name="受託者ID" placeholder="自動"></label>
+      <div class="wide"><div class="small muted">兼務事業（事業部IDは事業ごとに自動で振ります）</div><div id="pKen" class="mgr-biz"></div></div>
+    </div>
+    <h3 class="dlg-h">連絡先</h3>
+    <div class="form">
+      <label>電話<input name="電話" inputmode="tel"></label>
+      <label>メール<input name="メール" type="email"></label>
+      <label class="wide">住所<input name="住所"></label>
+    </div>
+    <h3 class="dlg-h">給与・報酬</h3>
+    <div class="form">
       <label data-k="社員">基本給（月）<input name="基本給" type="number" inputmode="numeric"></label>
       <label data-k="アルバイト 業務委託">時給（業務委託は時給制の人だけ）<input name="時給" type="number" inputmode="numeric"></label>
       <label data-k="社員 アルバイト">固定手当（月）<input name="固定手当" type="number" inputmode="numeric"></label>
@@ -207,10 +224,17 @@
       <label data-k="社員 アルバイト">扶養人数<input name="扶養人数" type="number" inputmode="numeric" min="0"></label>
       <label data-k="社員 アルバイト">住民税（月額・特別徴収）<input name="住民税" type="number" inputmode="numeric"></label>
       <label data-k="業務委託">源泉徴収<select name="源泉"><option value="なし">なし</option><option value="一般">一般（10.21%）</option><option value="外交員">外交員（12万円を引いて10.21%）</option></select></label>
-      <label>受託者ID（空なら自動で LF の次の番号）<input name="受託者ID" placeholder="自動"></label>
-      <label>入社日（契約開始）<input name="入社日" type="date"></label>
-      <label>退職日（契約終了）<input name="退職日" type="date"></label>
+      <label data-k="業務委託">インボイス登録番号<input name="登録番号" placeholder="T から始まる13桁"></label>
       <label class="wide">メモ<input name="メモ"></label>
+    </div>
+    <div class="admin-only">
+      <h3 class="dlg-h">振込口座 <span class="small muted">（管理者だけに見えます）</span></h3>
+      <div class="form">
+        <label>金融機関<input name="金融機関"></label>
+        <label>支店<input name="支店"></label>
+        <label>口座種別<input name="口座種別" placeholder="普通"></label>
+        <label>口座番号<input name="口座番号" inputmode="numeric"></label>
+      </div>
     </div>
     <p class="err" id="pErr"></p>
     <div class="dlg-acts">

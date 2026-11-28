@@ -210,3 +210,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .grid-in td .small { font-size: 11px; white-space: nowrap; }
 #attGrid input { width: 72px; }
 #attGrid td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.p-ids { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink2); margin-bottom: 4px; }
+.dlg-h { font-size: 14px; margin: 14px 0 6px; color: var(--ink2); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.form .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
