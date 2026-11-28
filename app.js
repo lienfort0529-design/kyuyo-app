@@ -235,6 +235,14 @@ function bindSlipEdit() {
   });
 }
 
+// 時給制の人は出勤日数・稼働時間を出す（時給の行がある通知書。兼務でなければその1枚）
+function attOnNotice(r, n) {
+  if (!r.att || !(r.att.days || r.att.work)) return '';
+  const hasHourly = n.lines.some(l => l.src === '時給'), anyHourly = (r.notices || []).some(x => x.lines.some(l => l.src === '時給'));
+  if (!hasHourly && (anyHourly || (r.notices || []).length > 1)) return '';
+  return `${r.att.days ? `<tr><th>出勤日数</th><td>${r.att.days} 日</td></tr>` : ''}${r.att.work ? `<tr><th>稼働時間</th><td>${r.att.work} 時間</td></tr>` : ''}`;
+}
+
 // 御支払通知書（適格仕入明細書を兼ねる）。既存の「給与管理」の業務委託明細と同じ項目
 function noticeHtml(r, n) {
   const is = (r.issuers && r.issuers[n.biz]) || r.issuer || {}, today = new Date().toISOString().slice(0, 10);
@@ -247,7 +255,7 @@ function noticeHtml(r, n) {
     <h1 class="nt">御 支 払 通 知 書</h1>
     <div class="nt-head">
       <table class="nt-kv"><tr><th>対象月度</th><td>${ymJa(r.ym)}度</td></tr><tr><th>受託者ID</th><td>${esc(r.code || r.id)}</td></tr>
-        <tr><th>受託者氏名</th><td><b>${esc(r.name)} 様</b></td></tr>${r.bizIds && r.bizIds[n.biz] ? `<tr><th>事業部ID</th><td>${esc(r.bizIds[n.biz])}</td></tr>` : ''}${r.reg ? `<tr><th>受託者登録番号</th><td>${esc(r.reg)}</td></tr>` : ''}<tr><th>契約業務区分</th><td>${esc(n.contract)}</td></tr><tr><th>事業</th><td>${esc(n.biz)}</td></tr></table>
+        <tr><th>受託者氏名</th><td><b>${esc(r.name)} 様</b></td></tr>${r.bizIds && r.bizIds[n.biz] ? `<tr><th>事業部ID</th><td>${esc(r.bizIds[n.biz])}</td></tr>` : ''}${r.reg ? `<tr><th>受託者登録番号</th><td>${esc(r.reg)}</td></tr>` : ''}<tr><th>契約業務区分</th><td>${esc(n.contract)}</td></tr>${attOnNotice(r, n)}<tr><th>事業</th><td>${esc(n.biz)}</td></tr></table>
       <table class="nt-kv"><tr><th>発行日</th><td>${dateJa(today)}</td></tr><tr><th>発行元</th><td>${esc(is.name || '')}</td></tr><tr><th>登録番号</th><td>${esc(is.reg || '')}</td></tr>
         <tr><th>本社所在地</th><td>${esc(is.addr || '')}</td></tr><tr><th>代表</th><td>${esc(is.rep || '')}</td></tr><tr><th>連絡先</th><td>${esc(is.tel || '')}</td></tr></table>
     </div>
