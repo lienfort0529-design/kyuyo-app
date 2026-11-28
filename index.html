@@ -182,7 +182,7 @@
       <label>所属事業<select name="所属事業"></select></label>
       <label>状態<select name="状態"><option>在籍</option><option>退職</option></select></label>
       <label data-k="社員">基本給（月）<input name="基本給" type="number" inputmode="numeric"></label>
-      <label data-k="アルバイト">時給<input name="時給" type="number" inputmode="numeric"></label>
+      <label data-k="アルバイト 業務委託">時給（業務委託は時給制の人だけ）<input name="時給" type="number" inputmode="numeric"></label>
       <label data-k="社員 アルバイト">固定手当（月）<input name="固定手当" type="number" inputmode="numeric"></label>
       <label data-k="社員 アルバイト">通勤手当（月・非課税）<input name="通勤手当" type="number" inputmode="numeric"></label>
       <label data-k="社員">残業単価（空＝自動）<input name="残業単価" type="number" inputmode="numeric"></label>
@@ -190,7 +190,7 @@
       <label data-k="社員 アルバイト">扶養人数<input name="扶養人数" type="number" inputmode="numeric" min="0"></label>
       <label data-k="社員 アルバイト">住民税（月額・特別徴収）<input name="住民税" type="number" inputmode="numeric"></label>
       <label data-k="業務委託">源泉徴収<select name="源泉"><option value="なし">なし</option><option value="一般">一般（10.21%）</option><option value="外交員">外交員（12万円を引いて10.21%）</option></select></label>
-      <label data-k="業務委託">受託者ID（「給与管理」の明細のID）<input name="受託者ID"></label>
+      <label>受託者ID（空なら自動で LF の次の番号）<input name="受託者ID" placeholder="自動"></label>
       <label>入社日（契約開始）<input name="入社日" type="date"></label>
       <label>退職日（契約終了）<input name="退職日" type="date"></label>
       <label class="wide">メモ<input name="メモ"></label>
@@ -198,6 +198,7 @@
     <p class="err" id="pErr"></p>
     <div class="dlg-acts">
       <button type="button" class="ghost danger" id="pDel">削除</button>
+      <button type="button" class="ghost" id="pRetire">退職にする</button>
       <span style="flex:1"></span>
       <button type="button" class="ghost" id="pCancel">閉じる</button>
       <button type="button" class="primary" id="pSave">保存</button>

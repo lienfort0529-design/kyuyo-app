@@ -238,6 +238,7 @@ function editPerson(p) {
   f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
   $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
   $('pDel').hidden = !p.ID; $('pDel').textContent = '削除'; $('pErr').textContent = '';
+  $('pRetire').hidden = !p.ID || p.状態 === '退職'; $('pRetire').textContent = '退職にする';
   kindFields(); $('pDlg').showModal();
 }
 function kindFields() {
@@ -253,6 +254,19 @@ $('pSave').onclick = () => {
   api('savePerson', p).then(saved => {
     const i = state.people.findIndex(x => x.ID === saved.ID);
     if (i >= 0) state.people[i] = saved; else state.people.push(saved);
+    $('pDlg').close(); renderPeople();
+    $('pCount').textContent += saved.warn ? `　⚠ ${saved.warn}` : `　${saved.氏名}（${saved.受託者ID}）を保存しました`;
+  }).catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
+};
+// 退職：退職日の欄が空なら今日。その日より後の月は計算しない
+let retireArm = 0;
+$('pRetire').onclick = () => {
+  const d = document.querySelector('#pDlg [name=退職日]').value || new Date().toISOString().slice(0, 10);
+  if (Date.now() - retireArm > 4000) { retireArm = Date.now(); $('pRetire').textContent = `${d} で退職にする（もう一度押す）`; return; }
+  $('pErr').textContent = '保存中…';
+  api('retirePerson', editing.ID, d).then(saved => {
+    const i = state.people.findIndex(x => x.ID === saved.ID);
+    if (i >= 0) state.people[i] = saved;
     $('pDlg').close(); renderPeople();
   }).catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
 };
