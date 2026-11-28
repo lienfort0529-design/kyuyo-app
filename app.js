@@ -467,7 +467,7 @@ function renderFee() {
   const unknown = d.statements.filter(s => !state.people.some(p => p.受託者ID === s.受託者ID));
   $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th>元</th><th>事業</th><th>項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
     + lines.map(l => `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>`).join('')
-    + unknown.map(s => `<tr class="na"><td>ID ${esc(s.受託者ID)}（人員に未登録）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
+    + unknown.map(s => `<tr class="na"><td>${s.受託者ID ? 'ID ' + esc(s.受託者ID) : esc(s.名前 || '')}（人員に見つからない）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
     + (lines.length || unknown.length ? '' : '<tr><td colspan="8" class="empty">この月の報酬はまだありません</td></tr>') + '</tbody>';
   $('feeTbl').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = '本当に削除'; return; }
@@ -572,8 +572,8 @@ function renderYear() {
 }
 
 // ===== 設定 =====
-const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['委託支払日', 'number'], ['時給の委託支払日', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
-const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 委託支払日: '業務委託（フルコミ）の支払日', 時給の委託支払日: '業務委託（時給制）。「末」＝末日、数字＝その日', 支給日: '社員・アルバイトの支給日', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）' };
+const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['委託支払日', 'number'], ['時給の委託支払日', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text'], ['住宅売上ブックID', 'text'], ['住宅売上の事業', 'text']];
+const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 委託支払日: '業務委託（フルコミ）の支払日', 時給の委託支払日: '業務委託（時給制）。「末」＝末日、数字＝その日', 支給日: '社員・アルバイトの支給日', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）', 住宅売上ブックID: '住宅設備事売上管理の URL の /d/ と /edit の間。各月タブの右の CL・AP の表から報酬を読む（空なら読まない）', 住宅売上の事業: 'その報酬を載せる事業' };
 // ===== 事業責任者（管理者だけ） =====
 let mgrs = [];
 function loadManagers() {
