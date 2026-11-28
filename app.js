@@ -98,17 +98,25 @@ function loadMonth() {
 
 // ===== 月次 =====
 ['mSearch', 'mKind', 'mBiz'].forEach(id => $(id).oninput = renderMonth);
+// 業務委託は時給制（人員に時給がある・通知書が時給制）かフルコミかで分けて見せる
+const KINDS = ['社員', 'アルバイト', '業務委託（フルコミ）', '業務委託（時給）'];
+function kindOf(r) {
+  if (r.kind !== '業務委託') return r.kind;
+  const p = byId(r.id);
+  const hourly = p.ID ? Number(p.時給) > 0 : (r.notices || []).some(n => /時給/.test(n.contract || ''));
+  return hourly ? '業務委託（時給）' : '業務委託（フルコミ）';
+}
 function filterRows(rows, q, kind, biz) {
   q = q.trim();
-  return rows.filter(r => (!q || r.name.includes(q) || r.id.includes(q)) && (!kind || r.kind === kind) && (!biz || r.biz === biz || (r.bizSplit || []).some(b => b.biz === biz)));
+  return rows.filter(r => (!q || r.name.includes(q) || r.id.includes(q)) && (!kind || kindOf(r) === kind) && (!biz || r.biz === biz || (r.bizSplit || []).some(b => b.biz === biz)));
 }
 function renderMonth() {
   const d = state.month; if (!d) return;
   const all = d.rows;
   const sum = k => all.reduce((s, r) => s + (r[k] || 0), 0);
-  const cnt = k => all.filter(r => r.kind === k).length;
+  const cnt = k => all.filter(r => kindOf(r) === k).length;
   $('tGross').textContent = yen(sum('gross'));
-  $('tGrossD').textContent = `社員 ${cnt('社員')}・アルバイト ${cnt('アルバイト')}・業務委託 ${cnt('業務委託')} 人`;
+  $('tGrossD').textContent = `社員 ${cnt('社員')}・アルバイト ${cnt('アルバイト')}・委託（フルコミ）${cnt('業務委託（フルコミ）')}・委託（時給）${cnt('業務委託（時給）')} 人`;
   $('tDed').textContent = yen(sum('dedTotal'));
   $('tDedD').textContent = `所得税 ${yen(sum('tax'))}・住民税 ${yen(sum('resident'))}`;
   $('tNet').textContent = yen(sum('net'));
@@ -118,16 +126,17 @@ function renderMonth() {
     + (d.stNote ? `<div class="notice">${esc(d.stNote)}</div>` : '');
   // 事業別
   const biz = {};
-  all.forEach(r => (r.bizSplit || []).forEach(b => { const o = biz[b.biz] || (biz[b.biz] = { 社員: 0, アルバイト: 0, 業務委託: 0 }); o[r.kind] += b.amount; }));
+  all.forEach(r => { const kd = kindOf(r); (r.bizSplit || []).forEach(b => { const o = biz[b.biz] || (biz[b.biz] = Object.fromEntries(KINDS.map(x => [x, 0]))); o[kd] += b.amount; }); });
   const bk = Object.keys(biz).sort((a, b) => state.biz.indexOf(a) - state.biz.indexOf(b));
-  $('bizTbl').innerHTML = bk.length ? '<thead><tr><th>事業</th><th>社員</th><th>アルバイト</th><th>業務委託</th><th>合計</th></tr></thead><tbody>'
-    + bk.map(k => { const o = biz[k]; return `<tr><td>${esc(k)}</td><td>${yen(o.社員)}</td><td>${yen(o.アルバイト)}</td><td>${yen(o.業務委託)}</td><td><b>${yen(o.社員 + o.アルバイト + o.業務委託)}</b></td></tr>`; }).join('')
-    + `<tr class="total"><td>合計</td><td>${yen(bk.reduce((s, k) => s + biz[k].社員, 0))}</td><td>${yen(bk.reduce((s, k) => s + biz[k].アルバイト, 0))}</td><td>${yen(bk.reduce((s, k) => s + biz[k].業務委託, 0))}</td><td>${yen(sum('gross'))}</td></tr></tbody>`
+  const KH = ['社員', 'アルバイト', '委託（フルコミ）', '委託（時給）'];
+  $('bizTbl').innerHTML = bk.length ? `<thead><tr><th>事業</th>${KH.map(h => `<th>${h}</th>`).join('')}<th>合計</th></tr></thead><tbody>`
+    + bk.map(k => { const o = biz[k]; return `<tr><td>${esc(k)}</td>${KINDS.map(x => `<td>${yen(o[x])}</td>`).join('')}<td><b>${yen(KINDS.reduce((s, x) => s + o[x], 0))}</b></td></tr>`; }).join('')
+    + `<tr class="total"><td>合計</td>${KINDS.map(x => `<td>${yen(bk.reduce((s, k) => s + biz[k][x], 0))}</td>`).join('')}<td>${yen(sum('gross'))}</td></tr></tbody>`
     : '<tbody><tr><td class="empty">この月のデータはまだありません</td></tr></tbody>';
   // 一覧
   const rows = filterRows(all, $('mSearch').value, $('mKind').value, $('mBiz').value);
   $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
-    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td>${r.kind}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
+    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
     + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
   $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => openSlips([d.rows.find(r => r.id === b.dataset.slip)]));
   $('fixBtn').textContent = d.fixed ? '確定を取り消す' : 'この月を確定';
