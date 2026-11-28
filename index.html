@@ -175,9 +175,16 @@
       </div>
       <div class="card">
         <h2>事業</h2>
-        <p class="muted small">1行に1つ、「事業名=頭文字」（例：住宅設備（大阪）=JO）。頭文字は事業部IDに使います（英字1〜4文字）。頭文字を変えても、もう振った事業部IDは変わりません。</p>
-        <textarea id="bizText" rows="8"></textarea>
-        <p><button class="primary" id="saveBiz">保存</button> <span class="muted small" id="bizMsg"></span></p>
+        <p class="muted small">頭文字は事業部IDに使います（英字1〜4文字。変えても、もう振った事業部IDは変わりません）。発行元はその事業の明細・御支払通知書に出る会社です（人員で人ごとに変えることもできます）。</p>
+        <div class="biz-row biz-head"><span>事業名</span><span>頭文字</span><span>発行元</span><span></span></div>
+        <div id="bizRows" class="biz-rows"></div>
+        <p><button class="ghost" id="addBiz">＋ 事業を足す</button> <button class="primary" id="saveBiz">保存</button> <span class="muted small" id="bizMsg"></span></p>
+      </div>
+      <div class="card">
+        <h2>発行元の会社</h2>
+        <p class="muted small">明細・御支払通知書の右上に出る会社です。「既定」は、事業にも人にも発行元が決まっていないときに使います。</p>
+        <div id="issRows" class="mgr-rows"></div>
+        <p><button class="ghost" id="addIss">＋ 会社を足す</button> <button class="primary" id="saveIss">保存</button> <span class="muted small" id="issMsg"></span></p>
       </div>
       <div class="card">
         <h2>事業責任者</h2>
@@ -205,6 +212,7 @@
       <label>退職日（契約終了）<input name="退職日" type="date"></label>
       <label>生年月日<input name="生年月日" type="date"></label>
       <label>受託者ID＝全社ID（空なら自動で LF の次）<input name="受託者ID" placeholder="自動"></label>
+      <label>発行元（明細を出す会社）<select name="発行元"></select></label>
       <div class="wide"><div class="small muted">兼務事業（事業部IDは事業ごとに自動で振ります）</div><div id="pKen" class="mgr-biz"></div></div>
     </div>
     <h3 class="dlg-h">連絡先</h3>

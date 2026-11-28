@@ -58,7 +58,8 @@ function start(d) {
   showTab(store.get(KEY.tab, 'month'));
 }
 function setInit(d) {
-  state.people = d.people; state.biz = d.biz; state.settings = d.settings; if (d.bizInfo) state.bizInfo = d.bizInfo;
+  state.people = d.people; state.biz = d.biz; state.settings = d.settings; if (d.bizInfo) state.bizInfo = d.bizInfo; if (d.issuers) state.issuers = d.issuers;
+  document.querySelector('#pDlg [name=発行元]').innerHTML = '<option value="">（事業の設定に従う）</option>' + (state.issuers || []).map(x => `<option>${esc(x.name)}</option>`).join('');
   const opts = '<option value="">すべての事業</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
   ['mBiz', 'aBiz', 'pBiz'].forEach(id => { const v = $(id).value; $(id).innerHTML = opts; $(id).value = v; });
   $('fBiz').innerHTML = '<option value="">（所属事業）</option>' + d.biz.map(b => `<option>${esc(b)}</option>`).join('');
@@ -227,7 +228,7 @@ function bindSlipEdit() {
 
 // 御支払通知書（適格仕入明細書を兼ねる）。既存の「給与管理」の業務委託明細と同じ項目
 function noticeHtml(r, n) {
-  const is = r.issuer || {}, today = new Date().toISOString().slice(0, 10);
+  const is = (r.issuers && r.issuers[n.biz]) || r.issuer || {}, today = new Date().toISOString().slice(0, 10);
   const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}${l.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
   const taxNote = n.tax ? '' : '　※源泉徴収非該当';
   const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_${n.biz}`);
@@ -502,7 +503,7 @@ function renderYear() {
 }
 
 // ===== 設定 =====
-const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['会社名', 'text'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
+const SET_KEYS = [['所定労働時間', 'number'], ['残業割増', 'number'], ['深夜割増', 'number'], ['休日割増', 'number'], ['支払月ずれ', 'number'], ['支給日', 'number'], ['委託支払日', 'number'], ['明細ブックID', 'text'], ['明細タブ', 'text']];
 const SET_HELP = { 支払月ずれ: '0＝当月払い／1＝翌月払い', 明細ブックID: '既存の「給与管理」の URL の /d/ と /edit の間', 明細タブ: '「タブ名:事業」をカンマ区切り（例：給料計算（Webマ）:Webマーケティング）' };
 // ===== 事業責任者（管理者だけ） =====
 let mgrs = [];
@@ -533,17 +534,43 @@ $('saveMgr').onclick = () => {
 
 function renderSettings() {
   $('setList').innerHTML = SET_KEYS.map(([k, t]) => `<label><span>${k}${SET_HELP[k] ? `<br><span class="muted small">${SET_HELP[k]}</span>` : ''}</span><input data-k="${k}" type="${t}" step="any" value="${esc(state.settings[k])}"></label>`).join('');
-  const info = state.bizInfo || state.biz.map(b => ({ 事業: b, 頭文字: '' }));
-  $('bizText').value = info.map(x => x.事業 + (x.頭文字 ? '=' + x.頭文字 : '')).join('\n');
+  bizRows = (state.bizInfo || state.biz.map(b => ({ 事業: b, 頭文字: '', 発行元: '' }))).map(x => Object.assign({}, x));
+  renderBizRows();
+  issRows = (state.issuers || []).map(x => Object.assign({}, x));
+  renderIssRows();
 }
 $('saveSet').onclick = () => {
   const o = {}; $('setList').querySelectorAll('input').forEach(i => o[i.dataset.k] = i.type === 'number' ? Number(i.value) : i.value.trim());
   $('setMsg').textContent = '保存中…';
   api('saveSettings', o).then(s => { state.settings = s; $('setMsg').textContent = '保存しました'; }).catch(e => { if (e.message !== 'auth') $('setMsg').textContent = e.message; });
 };
+// 事業（名前・頭文字・発行元）
+let bizRows = [], issRows = [];
+const issOpts = sel => '<option value="">（既定の会社）</option>' + (state.issuers || []).map(x => `<option ${x.name === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+function readBizRows() { return [...$('bizRows').querySelectorAll('.biz-row')].map(r => ({ 事業: r.querySelector('[data-k=事業]').value.trim(), 頭文字: r.querySelector('[data-k=頭文字]').value.trim(), 発行元: r.querySelector('[data-k=発行元]').value })); }
+function renderBizRows() {
+  $('bizRows').innerHTML = bizRows.map((x, i) => `<div class="biz-row" data-i="${i}"><input data-k="事業" value="${esc(x.事業)}" placeholder="事業名"><input data-k="頭文字" value="${esc(x.頭文字)}" placeholder="JO"><select data-k="発行元">${issOpts(x.発行元)}</select><button class="del" data-rm>削除</button></div>`).join('');
+  $('bizRows').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { bizRows = readBizRows(); bizRows.splice(Number(b.parentNode.dataset.i), 1); renderBizRows(); });
+}
+$('addBiz').onclick = () => { bizRows = readBizRows(); bizRows.push({ 事業: '', 頭文字: '', 発行元: '' }); renderBizRows(); };
+// 発行元の会社
+function readIssRows() { return [...$('issRows').querySelectorAll('.mgr-row')].map(r => { const o = {}; r.querySelectorAll('[data-k]').forEach(el => o[el.dataset.k] = el.type === 'radio' ? el.checked : el.value.trim()); return o; }); }
+function renderIssRows() {
+  $('issRows').innerHTML = issRows.map((x, i) => `<div class="mgr-row" data-i="${i}"><div class="iss-grid">
+    <label>会社名<input data-k="name" value="${esc(x.name)}"></label><label>登録番号<input data-k="reg" value="${esc(x.reg)}" placeholder="T＋13桁（なければ空）"></label>
+    <label class="wide">本社所在地<input data-k="addr" value="${esc(x.addr)}"></label><label>代表者<input data-k="rep" value="${esc(x.rep)}"></label><label>連絡先<input data-k="tel" value="${esc(x.tel)}"></label>
+    <label class="chk"><input type="radio" name="issDef" data-k="def" ${x.def ? 'checked' : ''}> 既定</label><button class="del" data-rm>削除</button></div></div>`).join('');
+  $('issRows').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { issRows = readIssRows(); issRows.splice(Number(b.closest('.mgr-row').dataset.i), 1); renderIssRows(); });
+}
+$('addIss').onclick = () => { issRows = readIssRows(); issRows.push({ name: '', reg: '', addr: '', rep: '', tel: '', def: false }); renderIssRows(); };
+$('saveIss').onclick = () => {
+  $('issMsg').textContent = '保存中…';
+  api('saveIssuers', readIssRows()).then(l => { state.issuers = l; issRows = l.map(x => Object.assign({}, x)); renderIssRows(); bizRows = readBizRows(); renderBizRows(); setInit({ people: state.people, biz: state.biz, settings: state.settings }); $('issMsg').textContent = '保存しました'; })
+    .catch(e => { if (e.message !== 'auth') $('issMsg').textContent = e.message; });
+};
 $('saveBiz').onclick = () => {
   $('bizMsg').textContent = '保存中…';
-  api('saveBiz', $('bizText').value.split('\n').filter(x => x.trim())).then(r => { state.bizInfo = r.bizInfo; setInit({ people: state.people, biz: r.biz, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
+  api('saveBiz', readBizRows().filter(x => x.事業)).then(r => { state.bizInfo = r.bizInfo; setInit({ people: state.people, biz: r.biz, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
     .catch(e => { if (e.message !== 'auth') $('bizMsg').textContent = e.message; });
 };
 
