@@ -180,9 +180,18 @@ async function savePdf(els) {
   try {
     for (let i = 0; i < els.length; i++) {
       btn.textContent = `PDFを作成中… ${i + 1}/${els.length}`;
-      box.innerHTML = ''; const c = els[i].cloneNode(true); c.querySelectorAll('.no-print').forEach(x => x.remove()); box.appendChild(c);
-      await html2pdf().set({ margin: 8, filename: els[i].dataset.file + '.pdf', image: { type: 'jpeg', quality: 0.95 },
-        html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 800 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(c).save();
+      box.innerHTML = ''; const wrap = document.createElement('div'); wrap.className = 'pdf-wrap'; const c = els[i].cloneNode(true); c.querySelectorAll('.no-print').forEach(x => x.remove()); wrap.appendChild(c); box.appendChild(wrap);
+      // 画像にしてから A4 1ページに収まるように縮めて貼る（長くても幅が広くても切れない）
+      const w = html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, backgroundColor: '#ffffff', windowWidth: 820, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(wrap);
+      const canvas = await w.toCanvas().get('canvas');
+      const pdf = await w.toPdf().get('pdf');
+      while (pdf.internal.getNumberOfPages() > 0) pdf.deletePage(1);
+      pdf.addPage('a4', 'portrait');
+      const PW = 210, PH = 297, M = 8, maxW = PW - M * 2, maxH = PH - M * 2;
+      let iw = maxW, ih = canvas.height * maxW / canvas.width;
+      if (ih > maxH) { ih = maxH; iw = canvas.width * maxH / canvas.height; }
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (PW - iw) / 2, M, iw, ih);
+      pdf.save(els[i].dataset.file + '.pdf');
       await new Promise(r => setTimeout(r, 400));
     }
   } finally { box.remove(); btn.disabled = false; btn.textContent = label; }

@@ -170,7 +170,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
 /* ===== 御支払通知書・PDF ===== */
 .slip-one { text-align: right; margin: -8px 0 8px; }
-.pdf-box { position: fixed; left: -10000px; top: 0; width: 760px; background: #fff; }
+.pdf-box { position: fixed; left: -10000px; top: 0; width: 800px; background: #fff; }
+.pdf-wrap { width: 800px; padding: 12px 20px 24px; background: #fff; display: flow-root; box-sizing: border-box; }
 .pdf-box .slip { border: 0; margin: 0; padding: 8px; }
 .notice .nt { text-align: center; font-size: 24px; letter-spacing: .3em; margin: 0 0 16px; border-bottom: 2px solid #1f2a3c; padding-bottom: 10px; }
 .nt-head { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
@@ -257,3 +258,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .notice .nt-sum tr.total td { background: var(--nv) !important; color: #fff !important; font-size: 15px; border-top: 0; }
 @media print { .notice, .notice * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .notice .nt-t th.l, .notice .nt-t td.l { text-align: left; }
+/* PDF・印刷で切れないように：表の文字は折り返す、1枚の明細はページをまたがない */
+.pdf-box .slip { width: 100%; overflow: visible; margin: 0; }
+.pdf-box .nt-t th, .pdf-box .nt-t td, .pdf-box .slip-t td { white-space: normal; }
+.notice .nt-t { width: 100%; table-layout: auto; }
+.notice .nt-t td, .notice .nt-t th { white-space: normal; }
+.notice .nt-t td:nth-child(n+3) { white-space: nowrap; }
+@media print { .slip { break-inside: avoid; page-break-inside: avoid; } .notice { zoom: .92; } }
