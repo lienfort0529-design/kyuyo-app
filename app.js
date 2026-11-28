@@ -293,10 +293,10 @@ function slipHtml(r) {
 }
 
 // ===== 勤怠 =====
-const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除'], ['交通費', '交通費'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
+const ATT_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['臨時手当', '臨時手当'], ['インセンティブ', 'インセンティブ'], ['その他控除', 'その他控除'], ['交通費', '交通費'], ['所得税（手入力）', '所得税'], ['住民税（手入力）', '住民税']];
 // 事業部で絞って人を選び、1人ずつ入れる。業務委託（時給制）は使う欄だけ出す
-const ATT_FEE_COLS = ['出勤日数', '勤務時間', '臨時手当', 'その他控除', '交通費'];
-const ATT_LABEL = { 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
+const ATT_FEE_COLS = ['出勤日数', '勤務時間', 'インセンティブ', '臨時手当', 'その他控除', '交通費'];
+const ATT_LABEL = { 出勤日数: '出勤日数', 勤務時間: '勤務時間（h）', 残業時間: '残業（h）', 深夜時間: '深夜（h）', 休日時間: '休日（h）', 臨時手当: '臨時手当（業務委託は調整額）', インセンティブ: 'インセンティブ', その他控除: 'その他控除', 交通費: '交通費（実費）', '所得税（手入力）': '所得税（空＝自動）', '住民税（手入力）': '住民税（空＝自動）' };
 $('aBiz').onchange = () => { state.attPerson = null; renderAtt(); };
 // 1人ずつ／一覧（時給の人）の切り替え。選んだ方を覚えておく
 state.attMode = store.get('kyAttMode', 'one');
@@ -304,7 +304,7 @@ document.querySelectorAll('#aMode button').forEach(b => b.onclick = () => {
   if (state.attMode === 'list' && gridDirty() && !confirm('保存していない入力があります。切り替えますか？')) return;
   state.attMode = b.dataset.m; store.set('kyAttMode', state.attMode); renderAtt();
 });
-const GRID_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['交通費', '交通費'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除']];
+const GRID_COLS = [['出勤日数', '日数'], ['勤務時間', '勤務h'], ['残業時間', '残業h'], ['深夜時間', '深夜h'], ['休日時間', '休日h'], ['交通費', '交通費'], ['インセンティブ', 'インセンティブ'], ['臨時手当', '臨時手当'], ['その他控除', 'その他控除']];
 const FEE_OFF = ['残業時間', '深夜時間', '休日時間']; // 時給制の業務委託は使わない
 const gridDirty = () => [...$('attGrid').querySelectorAll('input')].some(i => i.value !== i.defaultValue);
 function renderGrid(list, att, fixed) {
@@ -369,10 +369,10 @@ function renderAtt() {
   // 入力状況
   const done = list.filter(x => att[x.ID]);
   $('attCount').textContent = `${done.length} / ${list.length} 人`;
-  $('attTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>日数</th><th>勤務h</th><th>残業h</th><th>交通費</th><th>臨時手当</th></tr></thead><tbody>'
+  $('attTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>日数</th><th>勤務h</th><th>残業h</th><th>交通費</th><th>インセンティブ</th><th>臨時手当</th></tr></thead><tbody>'
     + list.map(x => { const v = att[x.ID]; return `<tr data-id="${esc(x.ID)}" class="${x.ID === state.attPerson ? 'sel' : ''}"><td>${v ? '✓ ' : '<span class="muted">未 </span>'}${esc(x.氏名)}</td><td class="l">${x.区分 === '業務委託' ? '委託（時給）' : x.区分}</td>`
-      + (v ? `<td>${v.出勤日数 || ''}</td><td>${v.勤務時間 || ''}</td><td>${v.残業時間 || ''}</td><td>${v.交通費 !== '' && v.交通費 != null ? yen(v.交通費) : ''}</td><td>${v.臨時手当 ? yen(v.臨時手当) : ''}</td>` : '<td colspan="5" class="na">—</td>') + '</tr>'; }).join('')
-    + (list.length ? '' : '<tr><td colspan="7" class="empty">対象の人がいません</td></tr>') + '</tbody>';
+      + (v ? `<td>${v.出勤日数 || ''}</td><td>${v.勤務時間 || ''}</td><td>${v.残業時間 || ''}</td><td>${v.交通費 !== '' && v.交通費 != null ? yen(v.交通費) : ''}</td><td>${v.インセンティブ ? yen(v.インセンティブ) : ''}</td><td>${v.臨時手当 ? yen(v.臨時手当) : ''}</td>` : '<td colspan="6" class="na">—</td>') + '</tr>'; }).join('')
+    + (list.length ? '' : '<tr><td colspan="8" class="empty">対象の人がいません</td></tr>') + '</tbody>';
   $('attTbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { state.attPerson = tr.dataset.id; renderAtt(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 }
 $('saveAtt').onclick = () => {
