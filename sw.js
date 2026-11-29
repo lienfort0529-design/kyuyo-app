@@ -1,5 +1,5 @@
 // 画面のファイルは毎回ネットで新しいか確かめる（つながらないときだけ保存分）。API はキャッシュしない
-const C = 'kyuyo-v2';
+const C = 'kyuyo-v3';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

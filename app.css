@@ -1,20 +1,24 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap");
 :root {
-  --bg: #f4f5f7; --surface: #fcfcfb; --line: #e3e4e6; --grid: #ececea;
-  --ink: #0b0b0b; --ink2: #52514e; --muted: #8a8984;
-  --navy: #1f2a3c; --accent: #2a78d6;
-  --s1: #2a78d6; --s2: #eb6834; --ln: #0b0b0b;
+  --bg: #f3f5f9; --surface: #ffffff; --line: #e2e7ef; --grid: #e9edf3;
+  --ink: #18202e; --ink2: #5b6577; --muted: #636c7e;
+  --navy: #18202e; --accent: #2a56a8; --link: #2a56a8;
+  --s1: #2a78d6; --s2: #eb6834; --ln: #18202e;
   --b1: #2a78d6; --b2: #0f9d8a; --b3: #e07b1f; --b4: #8b5cc7; --b5: #8a8984;
   --good: #0a7d0a; --bad: #c63b3a;
+  --shadow: 0 1px 2px rgba(24,32,46,.06), 0 8px 24px rgba(24,32,46,.05);
+  --num: Inter, "Hiragino Sans", sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111110; --surface: #1a1a19; --line: #2f2f2d; --grid: #2a2a28;
-    --ink: #f0efec; --ink2: #c3c2b7; --muted: #8f8e88;
-    --navy: #0f1724; --accent: #3987e5;
-    --s1: #3987e5; --s2: #d95926; --ln: #f0efec;
+    --bg: #0d121b; --surface: #161d29; --line: #263042; --grid: #1c2433;
+    --ink: #eef2f8; --ink2: #9aa6b8; --muted: #8592a6;
+    --navy: #0a0f17; --accent: #2a56a8; --link: #7fa2e8;
+    --s1: #3987e5; --s2: #d95926; --ln: #eef2f8;
     --b1: #4a95ec; --b2: #2bb8a3; --b3: #f0923a; --b4: #a37ce0; --b5: #9a9993;
     --good: #2fbf2f; --bad: #e66767;
+    --shadow: none;
     color-scheme: dark;
   }
 }
@@ -147,13 +151,13 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 #slipView { max-width: 820px; margin: 0 auto; padding: 16px; }
 .slip-bar { display: flex; gap: 8px; margin-bottom: 16px; position: sticky; top: 0; background: var(--bg); padding: 8px 0; }
 .slip { background: #fff; color: #111; border: 1px solid #ddd; border-radius: 10px; padding: 28px; margin-bottom: 20px; --line: #ddd; --ink2: #555; --muted: #777; }
-.slip header { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid #1f2a3c; padding-bottom: 12px; margin-bottom: 16px; }
+.slip header { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 2px solid #18202e; padding-bottom: 12px; margin-bottom: 16px; }
 .slip h1 { margin: 0; font-size: 22px; letter-spacing: .1em; }
 .slip .r { text-align: right; } .slip .nm { font-size: 18px; font-weight: 700; }
 .slip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: start; }
 .slip-t th { color: #111 !important; background: #f0f1f3; }
 .slip-t td, .slip-t th { padding: 6px 8px; }
-.slip-net { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; padding: 12px 16px; background: #1f2a3c; color: #fff; border-radius: 8px; }
+.slip-net { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; padding: 12px 16px; background: #18202e; color: #fff; border-radius: 8px; }
 .slip-net b { font-size: 24px; font-variant-numeric: tabular-nums; }
 .slip footer { margin-top: 12px; text-align: right; }
 
@@ -173,14 +177,14 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .pdf-box { position: fixed; left: -10000px; top: 0; width: 800px; background: #fff; }
 .pdf-wrap { width: 780px; padding: 12px 14px 20px; background: #fff; display: flow-root; box-sizing: border-box; }
 .pdf-box .slip { border: 0; margin: 0; padding: 8px; }
-.notice .nt { text-align: center; font-size: 24px; letter-spacing: .3em; margin: 0 0 16px; border-bottom: 2px solid #1f2a3c; padding-bottom: 10px; }
+.notice .nt { text-align: center; font-size: 24px; letter-spacing: .3em; margin: 0 0 16px; border-bottom: 2px solid #18202e; padding-bottom: 10px; }
 .nt-head { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
 .nt-kv { width: 100%; border-collapse: collapse; font-size: 13px; }
 .nt-kv th { text-align: left; color: #555; font-weight: 600; white-space: nowrap; padding: 3px 8px 3px 0; vertical-align: top; width: 1%; }
 .nt-kv td { padding: 3px 0; border-bottom: 1px solid #eee; }
 .nt-msg { font-size: 12px; color: #444; margin: 8px 0 12px; line-height: 1.7; }
 .nt-pay { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-bottom: 14px; }
-.nt-pay > div { border: 2px solid #1f2a3c; border-radius: 8px; padding: 10px 14px; display: grid; gap: 2px; }
+.nt-pay > div { border: 2px solid #18202e; border-radius: 8px; padding: 10px 14px; display: grid; gap: 2px; }
 .nt-pay span { font-size: 12px; color: #555; }
 .nt-pay b { font-size: 26px; font-variant-numeric: tabular-nums; } .nt-pay b.d { font-size: 18px; }
 .nt-pay small { font-size: 11px; color: #666; }
@@ -274,3 +278,18 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .pdf-wrap .notice .nt-sum { width: 60%; }
 .pdf-wrap .slip { padding: 20px; }
 .pdf-wrap .slip-grid { grid-template-columns: 1fr 1fr; }
+
+/* ===== Lien Fort の見た目にそろえる（2026-11-29、デザインシステム「Lien Fort」） ===== */
+body { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; }
+.top { background: var(--navy); }
+.tabs button { color: #b8c4d8; }
+.card, .tile { border-radius: 16px; box-shadow: var(--shadow); }
+.tile .v, .slip-net b, .nt-pay b { font-family: var(--num); font-weight: 800; }
+.tile.profit { background: #18202e; border-color: #18202e; }
+.primary, .seg button.on { background: var(--accent); }
+.stmt .head a { color: var(--link); }
+select:focus, input:focus, textarea:focus { outline: 2px solid rgba(42,86,168,.35); border-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+.login { background: #18202e; }
+.login-box { border-radius: 16px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tile.profit { background: #1d2a44; border-color: #2c3d5f; } }
