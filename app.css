@@ -184,6 +184,9 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .nt-pay span { font-size: 12px; color: #555; }
 .nt-pay b { font-size: 26px; font-variant-numeric: tabular-nums; } .nt-pay b.d { font-size: 18px; }
 .nt-pay small { font-size: 11px; color: #666; }
+.nt-bank { border: 1px solid #c9d3e6; background: #f4f7fc; border-radius: 8px; padding: 8px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.nt-bank span { font-size: 12px; color: #555; font-weight: 600; } .nt-bank b { font-size: 15px; } .nt-bank small { font-size: 12px; color: #555; }
+.slip-bank { margin: 12px 0 0; }
 .nt-t th, .nt-t td { padding: 6px 8px; font-size: 13px; color: #111; }
 .nt-t thead th { background: #f0f1f3; color: #111 !important; }
 .nt-t td:first-child, .nt-t th:first-child { text-align: center; width: 36px; }

@@ -251,6 +251,13 @@ function attOnNotice(r, n) {
 }
 
 // 御支払通知書（適格仕入明細書を兼ねる）。既存の「給与管理」の業務委託明細と同じ項目
+// お振込先（人員の口座。口座は管理者だけが持っているので、責任者の画面では出ない）
+function bankHtml(r, cls) {
+  const p = (state.people || []).find(x => x.ID === r.id) || {};
+  if (!p.金融機関 && !p.口座番号) return '';
+  const br = String(p.支店 || '').trim(), brJa = br && !/(支店|出張所|営業部|本店)$/.test(br) ? br + '支店' : br;
+  return `<div class="${cls}"><span>お振込先</span><b>${esc([p.金融機関, brJa, p.口座種別, p.口座番号].filter(Boolean).join('　'))}</b>${p.フリガナ ? `<small>口座名義　${esc(p.フリガナ)}</small>` : ''}</div>`;
+}
 function noticeHtml(r, n) {
   const is = (r.issuers && r.issuers[n.biz]) || r.issuer || {}, today = new Date().toISOString().slice(0, 10);
   const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}${l.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
@@ -269,6 +276,7 @@ function noticeHtml(r, n) {
     <p class="nt-msg">平素は格別のお引き立てを賜り、厚く御礼申し上げます。下記のとおり業務委託報酬の御支払内容をご通知いたします（本通知書は適格請求書等保存方式に基づく適格仕入明細書を兼ねております）。</p>
     <div class="nt-pay"><div><span>今回御支払金額（差引振込額）</span><b>${yen(n.pay)}</b><small>（業務報酬 ＋ 立替実費${n.tax ? ' − 源泉所得税' : ''}${n.other ? ' − その他控除' : ''}）${taxNote}</small></div>
       <div><span>お支払期日（振込予定日）</span><b class="d">${dateJa(r.payDate)}</b></div></div>
+    ${bankHtml(r, 'nt-bank')}
     <table class="tbl nt-t"><thead><tr><th>No.</th><th class="l">業務項目・品名</th><th>数量 / 時間</th><th>単価（税込）</th><th>金額（税込）</th><th class="l">消費税率 / 区分</th></tr></thead><tbody>${rows}</tbody></table>
     <table class="tbl nt-sum">
       <tr><td>業務報酬小計（10%対象・税込）</td><td>${yen(n.fee)}</td></tr>
@@ -303,6 +311,7 @@ function slipHtml(r) {
       ${att}
     </div>
     <div class="slip-net"><span>差引支給額</span><b>${yen(r.net)}</b></div>
+    ${bankHtml(r, 'nt-bank slip-bank')}
     <footer class="muted small">${esc(r.company || '')}${isFee ? '' : '　課税対象額 ' + yen(r.taxable)}</footer>
   </article>`;
 }
