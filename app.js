@@ -469,7 +469,7 @@ function renderFee() {
   const rows = d.rows.filter(r => r.kind === '業務委託');
   const lines = [];
   rows.forEach(r => (r.lines || []).forEach(l => lines.push(Object.assign({ name: r.name }, l))));
-  const unknown = d.statements.filter(s => !state.people.some(p => p.受託者ID === s.受託者ID));
+  const unknown = d.statements.filter(s => !state.people.some(p => (p.シートID || p.受託者ID) === s.受託者ID));
   $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th>元</th><th>事業</th><th>項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
     + lines.map(l => `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>`).join('')
     + unknown.map(s => `<tr class="na"><td>${s.受託者ID ? 'ID ' + esc(s.受託者ID) : esc(s.名前 || '')}（人員に見つからない）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
@@ -514,7 +514,7 @@ function editPerson(p) {
     + (p.紹介者 && !cand.some(x => x.ID === String(p.紹介者)) ? `<option value="${esc(p.紹介者)}">${esc(p.紹介者)}</option>` : '');
   f.querySelectorAll('[name]').forEach(el => el.value = p[el.name] == null ? '' : p[el.name]);
   const ids = bizIds(p), ken = kenList(p);
-  $('pIds').innerHTML = p.ID ? `<span>全社ID <b>${esc(p.受託者ID || '—')}</b></span>` + Object.keys(ids).map(b => `<span>${esc(b)} <b>${esc(ids[b])}</b></span>`).join('') : '<span class="muted">全社ID・事業部IDは保存すると自動で振られます</span>';
+  $('pIds').innerHTML = p.ID ? `<span>全社ID <b>${esc(p.受託者ID || '—')}</b></span>` + (p.シートID && p.シートID !== p.受託者ID ? `<span class="muted">給与管理シートの番号 ${esc(p.シートID)}</span>` : '') + Object.keys(ids).map(b => `<span>${esc(b)} <b>${esc(ids[b])}</b></span>`).join('') : '<span class="muted">全社ID・事業部IDは保存すると自動で振られます</span>';
   $('pKen').innerHTML = state.biz.map(b => `<label class="chk"><input type="checkbox" data-ken="${esc(b)}" ${ken.includes(b) ? 'checked' : ''}> ${esc(b)}</label>`).join('');
   document.querySelector('#pDlg .admin-only').hidden = state.me.role !== 'admin';
   $('pDlgTitle').textContent = p.ID ? `${p.氏名}（${p.ID}）` : '人員を追加';
