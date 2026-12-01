@@ -479,7 +479,7 @@ function renderFee() {
   const lines = [];
   rows.forEach(r => (r.lines || []).forEach(l => lines.push(Object.assign({ name: r.name }, l))));
   const unknown = d.statements.filter(s => !state.people.some(p => (p.シートID || p.受託者ID) === s.受託者ID));
-  $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th>元</th><th>事業</th><th>項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
+  $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">元</th><th class="l">事業</th><th class="l">項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
     + lines.map(l => `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>`).join('')
     + unknown.map(s => `<tr class="na"><td>${s.受託者ID ? 'ID ' + esc(s.受託者ID) : esc(s.名前 || '')}（人員に見つからない）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
     + (lines.length || unknown.length ? '' : '<tr><td colspan="8" class="empty">この月の報酬はまだありません</td></tr>') + '</tbody>';

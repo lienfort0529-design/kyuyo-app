@@ -293,3 +293,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .login { background: #18202e; }
 .login-box { border-radius: 16px; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tile.profit { background: #1d2a44; border-color: #2c3d5f; } }
+
+/* 業務委託：この月の報酬（項目を折り返して全部見せる） */
+.tbl th.l { text-align: left; }
+#feeTbl { table-layout: auto; }
+#feeTbl th, #feeTbl td { padding: 8px 6px; }
+#feeTbl td:nth-child(1) { white-space: normal; min-width: 5em; }
+#feeTbl td:nth-child(3) { white-space: normal; min-width: 6em; }
+#feeTbl td:nth-child(4) { white-space: normal; width: 45%; min-width: 12em; }
