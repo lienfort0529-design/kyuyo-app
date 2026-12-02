@@ -135,7 +135,7 @@ function renderMonth() {
     : '<tbody><tr><td class="empty">この月のデータはまだありません</td></tr></tbody>';
   // 一覧
   const rows = filterRows(all, $('mSearch').value, $('mKind').value, $('mBiz').value);
-  $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
+  $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">区分</th><th class="l">事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
     + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
     + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
   $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => openSlips([d.rows.find(r => r.id === b.dataset.slip)]));

@@ -301,3 +301,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 #feeTbl td:nth-child(1) { white-space: normal; min-width: 5em; }
 #feeTbl td:nth-child(3) { white-space: normal; min-width: 6em; }
 #feeTbl td:nth-child(4) { white-space: normal; width: 45%; min-width: 12em; }
+
+/* 月次の一覧（事業・氏名を折り返して全部見せる） */
+#monthTbl th, #monthTbl td { padding: 8px 6px; }
+#monthTbl td:nth-child(1) { white-space: normal; min-width: 6em; }
+#monthTbl td:nth-child(3) { white-space: normal; min-width: 8em; }
+#monthTbl .tag { white-space: nowrap; }
