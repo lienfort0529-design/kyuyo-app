@@ -393,9 +393,9 @@ function renderAtt() {
   // 入力状況
   const done = list.filter(x => att[x.ID]);
   $('attCount').textContent = `${done.length} / ${list.length} 人`;
-  $('attTbl').innerHTML = '<thead><tr><th>氏名</th><th>区分</th><th>日数</th><th>勤務h</th><th>残業h</th><th>交通費</th><th>インセンティブ</th><th>臨時手当</th></tr></thead><tbody>'
+  $('attTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">区分</th><th>日数</th><th>勤務h</th><th>残業h</th><th>交通費</th><th>インセンティブ</th><th>臨時手当</th></tr></thead><tbody>'
     + list.map(x => { const v = att[x.ID]; return `<tr data-id="${esc(x.ID)}" class="${x.ID === state.attPerson ? 'sel' : ''}"><td>${v ? '✓ ' : '<span class="muted">未 </span>'}${esc(x.氏名)}</td><td class="l">${x.区分 === '業務委託' ? '委託（時給）' : x.区分}</td>`
-      + (v ? `<td>${v.出勤日数 || ''}</td><td>${v.勤務時間 || ''}</td><td>${v.残業時間 || ''}</td><td>${v.交通費 !== '' && v.交通費 != null ? yen(v.交通費) : ''}</td><td>${v.インセンティブ ? yen(v.インセンティブ) : ''}</td><td>${v.臨時手当 ? yen(v.臨時手当) : ''}</td>` : '<td colspan="6" class="na">—</td>') + '</tr>'; }).join('')
+      + (v ? `<td>${v.出勤日数 || ''}</td><td>${v.勤務時間 || ''}</td><td>${v.残業時間 || ''}</td><td>${v.交通費 !== '' && v.交通費 != null ? yen(v.交通費) : ''}</td><td>${v.インセンティブ ? yen(v.インセンティブ) : ''}</td><td>${v.臨時手当 ? yen(v.臨時手当) : ''}</td>` : '<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>'.replace(/<td>/g, '<td class="na">')) + '</tr>'; }).join('')
     + (list.length ? '' : '<tr><td colspan="8" class="empty">対象の人がいません</td></tr>') + '</tbody>';
   $('attTbl').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { state.attPerson = tr.dataset.id; renderAtt(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 }
@@ -479,10 +479,19 @@ function renderFee() {
   const lines = [];
   rows.forEach(r => (r.lines || []).forEach(l => lines.push(Object.assign({ name: r.name }, l))));
   const unknown = d.statements.filter(s => !state.people.some(p => (p.シートID || p.受託者ID) === s.受託者ID));
+  // 事業ごとに分けて出す（上の「事業部」で選んだ事業だけにも絞る）
+  const fb = $('fBiz').value, bizOrd = k => { const i = state.biz.indexOf(k); return i < 0 ? 999 : i; };
+  const all = lines.map(l => ({ biz: l.biz || '', amt: Number(l.amount) || 0, name: l.name, html: `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>` }))
+    .concat(unknown.map(s => ({ biz: s.事業 || '', amt: Number(s.金額) || 0, name: s.受託者ID || s.名前 || '', html: `<tr class="na"><td>${s.受託者ID ? 'ID ' + esc(s.受託者ID) : esc(s.名前 || '')}（人員に見つからない）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>` })))
+    .filter(x => !fb || x.biz === fb);
+  const groups = {}; all.forEach(x => (groups[x.biz] = groups[x.biz] || []).push(x));
+  const feeBody = Object.keys(groups).sort((a, b) => bizOrd(a) - bizOrd(b) || a.localeCompare(b)).map(k => {
+    const g = groups[k], n = new Set(g.map(x => x.name)).size, tot = g.reduce((t, x) => t + x.amt, 0);
+    return `<tr class="grp"><td colspan="8">${esc(k || '（事業なし）')}<span class="muted small">　${n}人・${yen(tot)}</span></td></tr>` + g.map(x => x.html).join('');
+  }).join('');
   $('feeTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">元</th><th class="l">事業</th><th class="l">項目</th><th>件数</th><th>単価</th><th>金額</th><th></th></tr></thead><tbody>'
-    + lines.map(l => `<tr><td>${esc(l.name)}</td><td class="l">${l.src}</td><td class="l">${esc(l.biz)}</td><td class="l">${esc(l.item)}</td><td>${l.qty || ''}</td><td>${l.price ? yen(l.price) : ''}</td><td>${yen(l.amount)}</td><td>${l.id && !d.fixed ? `<button class="del" data-del="${esc(l.id)}">削除</button>` : ''}</td></tr>`).join('')
-    + unknown.map(s => `<tr class="na"><td>${s.受託者ID ? 'ID ' + esc(s.受託者ID) : esc(s.名前 || '')}（人員に見つからない）</td><td class="l">明細</td><td class="l">${esc(s.事業)}</td><td class="l">${esc(s.項目)}</td><td>${s.件数 || ''}</td><td>${s.単価 ? yen(s.単価) : ''}</td><td>${yen(s.金額)}</td><td></td></tr>`).join('')
-    + (lines.length || unknown.length ? '' : '<tr><td colspan="8" class="empty">この月の報酬はまだありません</td></tr>') + '</tbody>';
+    + feeBody
+    + (all.length ? '' : `<tr><td colspan="8" class="empty">${fb ? 'この事業の報酬はまだありません' : 'この月の報酬はまだありません'}</td></tr>`) + '</tbody>';
   $('feeTbl').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = '本当に削除'; return; }
     api('deleteFee', b.dataset.del).then(loadMonth).catch(fail);

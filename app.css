@@ -307,3 +307,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 #monthTbl td:nth-child(1) { white-space: normal; min-width: 6em; }
 #monthTbl td:nth-child(3) { white-space: normal; min-width: 8em; }
 #monthTbl .tag { white-space: nowrap; }
+
+/* 2026-12-03 一覧が右で切れる対策：画面を広く使い、区分も折り返す */
+main { max-width: 1280px; }
+#monthTbl td:nth-child(2) { white-space: normal; min-width: 5em; }
+/* 業務委託：この月の報酬を事業ごとに分ける見出し（2026-12-03） */
+#feeTbl tr.grp td { text-align: left; background: var(--grid); font-weight: 700; padding-top: 10px; }
