@@ -297,7 +297,7 @@ function renderMonth() {
   // 一覧
   const rows = filterRows(all, $('mSearch').value, $('mKind').value, $('mBiz').value);
   $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">区分</th><th class="l">事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
-    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
+    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td>${hasSlip(r) ? `<button class="ghost sm" data-slip="${esc(r.id)}">明細</button>` : ''}</td></tr>`).join('')
     + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
   $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => latest(() => openSlips([state.month.rows.find(r => r.id === b.dataset.slip)])));
   $('fixBtn').textContent = d.fixed ? '確定を取り消す' : 'この月を確定';
@@ -323,11 +323,14 @@ $('fixBtn').onclick = () => {
 
 // ===== 給与明細 =====
 // 社員・アルバイトは給与明細を1枚、業務委託は事業ごとに御支払通知書を1枚ずつ
+// 月次で事業を選んでいるときは、その事業の通知書だけ出す（兼務の人のほかの事業の分は出さない）
+const slipNotices = r => { const b = $('mBiz').value; return b ? r.notices.filter(n => n.biz === b) : r.notices; };
+const hasSlip = r => !r.notices || slipNotices(r).length > 0;
 function openSlips(rows) {
-  rows = rows.filter(Boolean);
-  if (!rows.length) return;
+  rows = rows.filter(r => r && hasSlip(r));
+  if (!rows.length) { $('slipClose').onclick(); say('出せる明細がありません', true); return; }
   state.slipIds = rows.map(r => r.id);
-  $('slips').innerHTML = rows.map(r => r.notices ? r.notices.map(n => noticeHtml(r, n)).join('') : slipHtml(r)).join('');
+  $('slips').innerHTML = rows.map(r => r.notices ? slipNotices(r).map(n => noticeHtml(r, n)).join('') : slipHtml(r)).join('');
   $('slips').querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => savePdf([b.closest('.slip')]));
   bindSlipEdit();
   $('slipPdfAll').textContent = `PDFを保存（${$('slips').querySelectorAll('.slip').length}件）`;
