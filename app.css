@@ -320,3 +320,4 @@ main { max-width: 1280px; }
 #refresh { color: #fff; padding: 4px 10px; }
 .busy main { opacity: .5; pointer-events: none; }
 .old #tab-month, .old #tab-att, .old #tab-fee { opacity: .35; pointer-events: none; }
+.snap [inert]:not(#monthTbl):not(#feeTbl), .snap #monthTbl button, .snap #feeTbl button, .tabs button:disabled { opacity: .4; }
