@@ -14,13 +14,15 @@ const shiftYm = (ym, k) => { const d = new Date(Number(ym.slice(0, 4)), Number(y
 const ymJa = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
 const numOrBlank = v => v === '' || v == null ? '' : Number(v);
 
-function api(fn, ...args) {
+const api = (fn, ...args) => call(fn, args).then(o => o.result);
+// month を付けると、保存のあとにその月の計算も一緒に返ってくる（o.month）
+function call(fn, args, month) {
   if (!API_URL) return Promise.reject(new Error('API の URL がまだ入っていません（app.js の API_URL）'));
-  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args, pass: store.get(KEY.pass, '') }) })
+  return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args, month, pass: store.get(KEY.pass, '') }) })
     .then(r => r.json()).then(o => {
       if (o.auth) { showLogin('合言葉が違います'); throw new Error('auth'); }
       if (o.error) throw new Error(o.error);
-      return o.result;
+      return o;
     });
 }
 const say = (msg, err) => { $('status').textContent = msg || ''; $('status').className = 'small ' + (err ? 'err' : 'muted'); };
@@ -28,7 +30,8 @@ const fail = e => { if (e.message !== 'auth') say(e.message, true); };
 
 // ===== 状態 =====
 const now = new Date();
-const state = { ym: now.getFullYear() + '-' + pad(now.getMonth() + 1), tab: 'month', people: [], biz: [], settings: {}, month: null, year: now.getFullYear(), metric: 'gross', annual: null };
+const state = { ym: now.getFullYear() + '-' + pad(now.getMonth() + 1), tab: 'month', people: [], biz: [], settings: {}, month: null, year: now.getFullYear(), metric: 'gross', annual: null,
+  months: {}, pending: {}, gen: 0, saving: false }; // months＝読んだ月を覚えておく、gen＝保存・更新のたびに増やし、前に頼んだ古い読み込みを捨てる
 const byId = id => state.people.find(p => p.ID === id) || {};
 
 // ===== 入口 =====
@@ -36,10 +39,16 @@ function showLogin(msg) { $('shell').hidden = true; $('login').hidden = false; $
 $('loginBtn').onclick = () => {
   store.set(KEY.pass, $('pass').value.trim());
   $('loginErr').textContent = '確認中…';
-  api('init').then(d => { $('login').hidden = true; start(d); }).catch(e => { if (e.message !== 'auth') $('loginErr').textContent = e.message; });
+  invalidate(); state.month = null;
+  boot().then(d => { $('login').hidden = true; start(d); }).catch(e => { if (e.message !== 'auth') $('loginErr').textContent = e.message; });
 };
 $('pass').onkeydown = e => { if (e.key === 'Enter') $('loginBtn').click(); };
-$('logout').onclick = () => { store.del(KEY.pass); showLogin(); };
+$('logout').onclick = () => { store.del(KEY.pass); location.reload(); }; // 前の人の数字を画面に残さない
+// 人員などと、今の月の計算を同時に頼む（順番に待たない）
+function boot() {
+  if (MONTH_TABS.includes(store.get(KEY.tab, 'month'))) fetchMonth(state.ym).catch(() => {});
+  return api('init');
+}
 
 function start(d) {
   $('shell').hidden = false;
@@ -67,13 +76,14 @@ function setInit(d) {
 }
 
 // ===== タブ =====
+const MONTH_TABS = ['month', 'att', 'fee'];
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(t) {
   state.tab = t; store.set(KEY.tab, t);
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === t));
   ['month', 'att', 'fee', 'people', 'year', 'set'].forEach(k => $('tab-' + k).hidden = k !== t);
-  $('ymBar').hidden = !['month', 'att', 'fee'].includes(t);
-  if (['month', 'att', 'fee'].includes(t)) loadMonth();
+  $('ymBar').hidden = !MONTH_TABS.includes(t);
+  if (MONTH_TABS.includes(t)) loadMonth();
   if (t === 'people') renderPeople();
   if (t === 'year') loadYear();
   if (t === 'set') { renderSettings(); loadManagers(); }
@@ -84,17 +94,87 @@ $('ym').onchange = () => { if ($('ym').value) { state.ym = $('ym').value; loadMo
 $('prevM').onclick = () => { state.ym = shiftYm(state.ym, -1); $('ym').value = state.ym; loadMonth(); };
 $('nextM').onclick = () => { state.ym = shiftYm(state.ym, 1); $('ym').value = state.ym; loadMonth(); };
 
-function loadMonth() {
-  const ym = state.ym;
-  say('読み込み中…');
-  return api('month', ym).then(d => {
-    if (ym !== state.ym) return;
-    state.month = d; say('');
-    $('fixedTag').hidden = !d.fixed;
-    if (d.fixed) $('fixedTag').textContent = '確定済み ' + d.fixedAt;
-    renderMonth(); renderAtt(); renderFee();
-  }).catch(fail);
+// 一度読んだ月はすぐ出す。5分より古ければ裏で読み直す（入力中なら差し替えない）
+const STALE = 5 * 60 * 1000;
+const monthReady = () => state.month && state.month.ym === state.ym; // 画面に出ているのが、選んでいる月か
+const hm = t => { const d = new Date(t); return d.getHours() + ':' + pad(d.getMinutes()); };
+// 覚えた計算を忘れる。ym を渡すとその月だけ（勤怠・報酬の保存はほかの月に関係ない）
+function invalidate(ym) { state.gen++; if (ym) delete state.months[ym]; else state.months = {}; state.pending = {}; state.annual = null; }
+function fetchMonth(ym, fresh) {
+  if (state.pending[ym]) return state.pending[ym];
+  const gen = state.gen;
+  const p = api('month', ym, !!fresh).then(d => { if (gen === state.gen) state.months[ym] = { d, at: Date.now() }; return d; })
+    .finally(() => { if (state.pending[ym] === p) delete state.pending[ym]; });
+  return state.pending[ym] = p;
 }
+function showMonth(d) {
+  state.month = d;
+  $('shell').classList.remove('old');
+  $('fixedTag').hidden = !d.fixed;
+  if (d.fixed) $('fixedTag').textContent = '確定済み ' + d.fixedAt;
+  renderMonth(); renderAtt(); renderFee();
+  say(hm((state.months[d.ym] || { at: Date.now() }).at) + ' 時点');
+}
+function loadMonth(fresh) {
+  const ym = state.ym, gen = state.gen, hit = state.months[ym];
+  const back = !!hit && !fresh; // もう画面に出せるものがある
+  if (hit && state.month !== hit.d) showMonth(hit.d);
+  if (back && Date.now() - hit.at < STALE) { say(hm(hit.at) + ' 時点'); return Promise.resolve(); }
+  if (!monthReady()) { $('shell').classList.add('old'); $('fixedTag').hidden = true; }
+  say(back ? hm(hit.at) + ' 時点（新しいか確認中…）' : '読み込み中…');
+  return fetchMonth(ym, fresh).then(d => {
+    if (ym !== state.ym || gen !== state.gen) return;
+    if (back && (monthDirty() || monthFocus())) { state.months[ym] = hit; say(hm(hit.at) + ' 時点（入力中なので更新していません）'); return; }
+    showMonth(d);
+    // 前の月もよく見るので、裏で1回読んでおく
+    const prev = shiftYm(ym, -1);
+    if (!state.warmed) { state.warmed = true; if (!state.months[prev]) fetchMonth(prev).catch(() => {}); }
+  }).catch(e => { if (ym === state.ym && gen === state.gen) fail(e); });
+}
+// 今の月を変える保存。保存した後の計算も1回の通信で受け取って出す
+function saveMonth(fn, ...args) {
+  if (!monthReady()) return Promise.reject(new Error('この月を読み込んでから押してください'));
+  if (state.saving) return Promise.reject(new Error('前の保存が終わるまで待ってください'));
+  const ym = state.ym;
+  state.saving = true;
+  return call(fn, args, ym).then(o => {
+    invalidate(ym);
+    if (o.month) state.months[ym] = { d: o.month, at: Date.now() };
+    return loadMonth();
+  }, e => { invalidate(); say(''); throw e; }) // 届いたかわからないので、次に開いたとき読み直す
+    .finally(() => { state.saving = false; });
+}
+
+// ===== 更新ボタン =====
+// 入力して保存していないものがあるか（描いたときの値と比べる）
+const changed = el => /^(checkbox|radio)$/.test(el.type) ? el.checked !== el.defaultChecked
+  : el.tagName === 'SELECT' ? el.selectedIndex !== Math.max(0, [...el.options].findIndex(o => o.defaultSelected)) : el.value !== el.defaultValue;
+const dirtyIn = ids => ids.some(id => [...$(id).querySelectorAll('input, select')].some(changed));
+const markClean = id => $(id).querySelectorAll('input, select').forEach(el => { if (el.tagName === 'SELECT') [...el.options].forEach(o => { o.defaultSelected = o.selected; }); else if (/^(checkbox|radio)$/.test(el.type)) el.defaultChecked = el.checked; else el.defaultValue = el.value; });
+const MONTH_INPUTS = ['attForm', 'attGrid', 'feeEdit'], SET_INPUTS = ['setList', 'bizRows', 'issRows', 'mgrRows'];
+const monthDirty = () => dirtyIn(MONTH_INPUTS) || feeRowsChanged();
+const monthFocus = () => MONTH_INPUTS.some(id => $(id).contains(document.activeElement));
+const feeRowsChanged = () => !!state.month && !!state.feePerson && $('feeEdit').querySelectorAll('tbody tr[data-id]:not([data-id=""])').length !== state.month.fees.filter(f => f.人ID === state.feePerson).length;
+$('refresh').onclick = () => {
+  const b = $('refresh'), t = state.tab;
+  if (state.saving) { say('保存が終わってから更新してください', true); return; }
+  if ((monthDirty() || (t === 'set' && dirtyIn(SET_INPUTS))) && !confirm('保存していない入力があります。更新すると消えます。更新しますか？')) return;
+  b.disabled = true; b.textContent = '更新中…'; $('shell').classList.add('busy');
+  invalidate();
+  const gen = state.gen;
+  const init = api('init').then(d => { if (gen === state.gen && !$('pDlg').open) { setInit(d); return true; } });
+  const tab = MONTH_TABS.includes(t) ? fetchMonth(state.ym, true) : t === 'year' ? loadYear(true) : null;
+  Promise.all([init, tab]).then(([ok]) => {
+    if (!ok || gen !== state.gen) return false;
+    if (MONTH_TABS.includes(state.tab)) return loadMonth().then(() => { if (monthReady()) showMonth(state.month); return true; });
+    if (state.tab === 'people') renderPeople();
+    if (state.tab === 'year') renderYear();
+    if (state.tab === 'set') { renderSettings(); loadManagers(); }
+    return true;
+  }).then(ok => { b.textContent = ok ? '✓ 更新しました' : '↻ 更新'; })
+    .catch(e => { if (e.message !== 'auth') { b.textContent = '更新できません'; fail(e); } else b.textContent = '↻ 更新'; })
+    .finally(() => { b.disabled = false; $('shell').classList.remove('busy'); setTimeout(() => { if (!b.disabled) b.textContent = '↻ 更新'; }, 2000); });
+};
 
 // ===== 月次 =====
 ['mSearch', 'mKind', 'mBiz'].forEach(id => $(id).oninput = renderMonth);
@@ -149,7 +229,7 @@ $('fixBtn').onclick = () => {
   if (Date.now() - fixArm > 4000) { fixArm = Date.now(); $('fixBtn').textContent = d.fixed ? 'もう一度押すと取り消し' : 'もう一度押すと確定'; return; }
   fixArm = 0;
   say(d.fixed ? '取り消し中…' : '確定中…');
-  api(d.fixed ? 'unconfirmMonth' : 'confirmMonth', d.ym).then(loadMonth).catch(fail);
+  saveMonth(d.fixed ? 'unconfirmMonth' : 'confirmMonth', d.ym).catch(fail);
 };
 
 // ===== 給与明細 =====
@@ -217,7 +297,7 @@ function editPanel(r, items, ded, removed) {
 function bindSlipEdit() {
   const send = (pid, edits, msgEl) => {
     msgEl.textContent = '保存中…';
-    api('saveSlipEdits', state.ym, pid, edits).then(() => loadMonth()).then(() => {
+    saveMonth('saveSlipEdits', state.ym, pid, edits).then(() => {
       const ids = state.slipIds || [];
       openSlips(state.month.rows.filter(r => ids.includes(r.id)));
     }).catch(e => { if (e.message !== 'auth') msgEl.textContent = e.message; });
@@ -355,7 +435,7 @@ $('saveGrid').onclick = () => {
   });
   if (!rows.length) { $('gridMsg').textContent = '変えたところがありません'; return; }
   $('gridMsg').textContent = `${rows.length}人分を保存中…`;
-  api('saveAttendance', state.ym, rows).then(() => loadMonth()).then(() => { $('gridMsg').textContent = `${rows.length}人分を保存しました　` + $('gridMsg').textContent; })
+  saveMonth('saveAttendance', state.ym, rows).then(() => { $('gridMsg').textContent = `${rows.length}人分を保存しました　` + $('gridMsg').textContent; })
     .catch(e => { if (e.message !== 'auth') $('gridMsg').textContent = e.message; });
 };
 $('aPerson').onchange = () => { state.attPerson = $('aPerson').value; renderAtt(); };
@@ -404,7 +484,7 @@ $('saveAtt').onclick = () => {
   const o = { 人ID: id };
   $('attForm').querySelectorAll('input').forEach(i => o[i.dataset.k] = numOrBlank(i.value));
   $('attMsg').textContent = '保存中…';
-  api('saveAttendance', state.ym, [o]).then(() => loadMonth()).then(() => {
+  saveMonth('saveAttendance', state.ym, [o]).then(() => {
     const name = (state.people.find(p => p.ID === id) || {}).氏名 || '';
     if ($('aAuto').checked) moveAtt(1);
     $('attMsg').textContent = `${name} を保存しました`;
@@ -464,7 +544,7 @@ $('saveFees').onclick = () => {
   const pid = state.feePerson; if (!pid) return;
   const rows = [...$('feeEdit').querySelectorAll('tbody tr[data-id]')].map(tr => { const o = { ID: tr.dataset.id }; tr.querySelectorAll('[data-k]').forEach(el => o[el.dataset.k] = el.tagName === 'SELECT' || el.dataset.k === '項目' ? el.value.trim() : numOrBlank(el.value)); return o; });
   $('feeErr').textContent = '保存中…';
-  api('saveFees', state.ym, pid, rows).then(() => loadMonth()).then(() => { $('feeErr').textContent = `${byId(pid).氏名} の報酬を保存しました`; })
+  saveMonth('saveFees', state.ym, pid, rows).then(() => { $('feeErr').textContent = `${byId(pid).氏名} の報酬を保存しました`; })
     .catch(e => { if (e.message !== 'auth') $('feeErr').textContent = e.message; });
 };
 function renderFee() {
@@ -494,7 +574,7 @@ function renderFee() {
     + (all.length ? '' : `<tr><td colspan="8" class="empty">${fb ? 'この事業の報酬はまだありません' : 'この月の報酬はまだありません'}</td></tr>`) + '</tbody>';
   $('feeTbl').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = '本当に削除'; return; }
-    api('deleteFee', b.dataset.del).then(loadMonth).catch(fail);
+    saveMonth('deleteFee', b.dataset.del).catch(fail);
   });
 }
 
@@ -553,6 +633,7 @@ $('pSave').onclick = () => {
   p.兼務事業 = [...$('pKen').querySelectorAll('[data-ken]:checked')].map(c => c.dataset.ken).filter(b => b !== p.所属事業).join(',');
   $('pErr').textContent = '保存中…';
   api('savePerson', p).then(saved => {
+    invalidate();
     const i = state.people.findIndex(x => x.ID === saved.ID);
     if (i >= 0) state.people[i] = saved; else state.people.push(saved);
     $('pDlg').close(); renderPeople();
@@ -563,6 +644,7 @@ $('pSave').onclick = () => {
 $('pApprove').onclick = () => {
   $('pErr').textContent = '承認中…';
   api('approvePerson', editing.ID).then(saved => {
+    invalidate();
     const i = state.people.findIndex(x => x.ID === saved.ID);
     if (i >= 0) state.people[i] = saved; else state.people.push(saved);
     $('pDlg').close(); renderPeople();
@@ -576,6 +658,7 @@ $('pRetire').onclick = () => {
   if (Date.now() - retireArm > 4000) { retireArm = Date.now(); $('pRetire').textContent = `${d} で退職にする（もう一度押す）`; return; }
   $('pErr').textContent = '保存中…';
   api('retirePerson', editing.ID, d).then(saved => {
+    invalidate();
     const i = state.people.findIndex(x => x.ID === saved.ID);
     if (i >= 0) state.people[i] = saved;
     $('pDlg').close(); renderPeople();
@@ -583,7 +666,7 @@ $('pRetire').onclick = () => {
 };
 $('pDel').onclick = () => {
   if (Date.now() - delArm > 4000) { delArm = Date.now(); $('pDel').textContent = 'もう一度押すと削除'; return; }
-  api('deletePerson', editing.ID).then(() => { state.people = state.people.filter(x => x.ID !== editing.ID); $('pDlg').close(); renderPeople(); })
+  api('deletePerson', editing.ID).then(() => { invalidate(); state.people = state.people.filter(x => x.ID !== editing.ID); $('pDlg').close(); renderPeople(); })
     .catch(e => { if (e.message !== 'auth') $('pErr').textContent = e.message; });
 };
 
@@ -594,9 +677,12 @@ document.querySelectorAll('#yMetric button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#yMetric button').forEach(x => x.classList.toggle('on', x === b));
   renderYear();
 });
-function loadYear() {
+function loadYear(fresh) {
+  const y = state.year, a = state.annual;
+  if (a && a.year === y && !fresh && Date.now() - state.annualAt < STALE) { renderYear(); return Promise.resolve(); }
+  const gen = state.gen;
   $('yNote').textContent = '読み込み中…';
-  api('annual', state.year).then(d => { state.annual = d; renderYear(); }).catch(e => { if (e.message !== 'auth') $('yNote').textContent = e.message; });
+  return api('annual', y, !!fresh).then(d => { if (y !== state.year || gen !== state.gen) return; state.annual = d; state.annualAt = Date.now(); renderYear(); }).catch(e => { if (e.message !== 'auth') $('yNote').textContent = e.message; });
 }
 function renderYear() {
   const d = state.annual; if (!d) return;
@@ -653,7 +739,7 @@ function renderSettings() {
 $('saveSet').onclick = () => {
   const o = {}; $('setList').querySelectorAll('input').forEach(i => o[i.dataset.k] = i.type === 'number' ? Number(i.value) : i.value.trim());
   $('setMsg').textContent = '保存中…';
-  api('saveSettings', o).then(s => { state.settings = s; $('setMsg').textContent = '保存しました'; }).catch(e => { if (e.message !== 'auth') $('setMsg').textContent = e.message; });
+  api('saveSettings', o).then(s => { invalidate(); state.settings = s; markClean('setList'); $('setMsg').textContent = '保存しました'; }).catch(e => { if (e.message !== 'auth') $('setMsg').textContent = e.message; });
 };
 // 事業（名前・頭文字・発行元）
 let bizRows = [], issRows = [];
@@ -676,15 +762,15 @@ function renderIssRows() {
 $('addIss').onclick = () => { issRows = readIssRows(); issRows.push({ name: '', reg: '', addr: '', rep: '', tel: '', def: false }); renderIssRows(); };
 $('saveIss').onclick = () => {
   $('issMsg').textContent = '保存中…';
-  api('saveIssuers', readIssRows()).then(l => { state.issuers = l; issRows = l.map(x => Object.assign({}, x)); renderIssRows(); bizRows = readBizRows(); renderBizRows(); setInit({ people: state.people, biz: state.biz, settings: state.settings }); $('issMsg').textContent = '保存しました'; })
+  api('saveIssuers', readIssRows()).then(l => { invalidate(); state.issuers = l; issRows = l.map(x => Object.assign({}, x)); renderIssRows(); bizRows = readBizRows(); renderBizRows(); setInit({ people: state.people, biz: state.biz, settings: state.settings }); $('issMsg').textContent = '保存しました'; })
     .catch(e => { if (e.message !== 'auth') $('issMsg').textContent = e.message; });
 };
 $('saveBiz').onclick = () => {
   $('bizMsg').textContent = '保存中…';
-  api('saveBiz', readBizRows().filter(x => x.事業)).then(r => { state.bizInfo = r.bizInfo; setInit({ people: state.people, biz: r.biz, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
+  api('saveBiz', readBizRows().filter(x => x.事業)).then(r => { invalidate(); state.bizInfo = r.bizInfo; markClean('bizRows'); setInit({ people: state.people, biz: r.biz, settings: state.settings }); $('bizMsg').textContent = '保存しました'; })
     .catch(e => { if (e.message !== 'auth') $('bizMsg').textContent = e.message; });
 };
 
 // ===== 起動 =====
-if (store.get(KEY.pass, '')) api('init').then(start).catch(e => { if (e.message !== 'auth') showLogin(e.message); });
+if (store.get(KEY.pass, '')) boot().then(start).catch(e => { if (e.message !== 'auth') showLogin(e.message); });
 else showLogin();
