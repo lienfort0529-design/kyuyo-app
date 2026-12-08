@@ -267,22 +267,32 @@ function kindOf(r) {
   const hourly = p.ID ? Number(p.時給) > 0 : (r.notices || []).some(n => /時給/.test(n.contract || ''));
   return hourly ? '業務委託（時給）' : '業務委託（フルコミ）';
 }
-function filterRows(rows, q, kind, biz) {
-  q = q.trim();
-  return rows.filter(r => (!q || r.name.includes(q) || r.id.includes(q)) && (!kind || kindOf(r) === kind) && (!biz || r.biz === biz || (r.bizSplit || []).some(b => b.biz === biz)));
+// 業務委託は事業（通知書）ごとに1行に分ける。兼務の人も、事業をまたいで合計しない（src＝もとの行、n＝その事業の通知書）
+function splitBiz(rows) {
+  const out = rows.flatMap(r => r.notices && r.notices.length ? r.notices.map(n => Object.assign({}, r, { src: r, n, biz: n.biz, bizSplit: [{ biz: n.biz, amount: n.fee + n.expense }],
+    gross: n.fee + n.expense, taxable: n.fee, tax: n.tax, resident: 0, other: n.other || 0, dedTotal: n.tax + (n.other || 0), net: n.pay })) : [Object.assign({}, r, { src: r })]);
+  const ord = b => { const i = state.biz.indexOf(b); return i < 0 ? 999 : i; };
+  return out.sort((a, b) => ord(a.biz) - ord(b.biz) || String(a.biz).localeCompare(String(b.biz)));
+}
+const inBizRow = (r, biz) => !biz || (r.n ? r.biz === biz : r.biz === biz || (r.bizSplit || []).some(b => b.biz === biz));
+const heads = rows => new Set(rows.map(r => r.id)).size; // 人数（兼務の人は1人）
+// 一覧で選んでいる条件に合う行
+function pickRows() {
+  const q = $('mSearch').value.trim(), kind = $('mKind').value, biz = $('mBiz').value;
+  return splitBiz(state.month.rows).filter(r => (!q || r.name.includes(q) || r.id.includes(q)) && (!kind || kindOf(r) === kind) && inBizRow(r, biz));
 }
 function renderMonth() {
   const d = state.month; if (!d) return;
-  const all = d.rows;
+  const fb = $('mBiz').value, all = splitBiz(d.rows).filter(r => inBizRow(r, fb)); // 事業を選んだら、上の合計もその事業だけ
   const sum = k => all.reduce((s, r) => s + (r[k] || 0), 0);
-  const cnt = k => all.filter(r => kindOf(r) === k).length;
+  const cnt = k => heads(all.filter(r => kindOf(r) === k));
   $('tGross').textContent = yen(sum('gross'));
-  $('tGrossD').textContent = `社員 ${cnt('社員')}・アルバイト ${cnt('アルバイト')}・委託（フルコミ）${cnt('業務委託（フルコミ）')}・委託（時給）${cnt('業務委託（時給）')} 人`;
+  $('tGrossD').textContent = (fb ? fb + '：' : '') + `社員 ${cnt('社員')}・アルバイト ${cnt('アルバイト')}・委託（フルコミ）${cnt('業務委託（フルコミ）')}・委託（時給）${cnt('業務委託（時給）')} 人`;
   $('tDed').textContent = yen(sum('dedTotal'));
-  $('tDedD').textContent = `所得税 ${yen(sum('tax'))}・住民税 ${yen(sum('resident'))}`;
+  $('tDedD').textContent = (fb ? fb + '：' : '') + `所得税 ${yen(sum('tax'))}・住民税 ${yen(sum('resident'))}`;
   $('tNet').textContent = yen(sum('net'));
-  $('tNetD').textContent = `支給日 ${all[0] ? all[0].payDate : '—'}`;
-  const need = all.filter(r => r.needTax);
+  $('tNetD').textContent = (fb ? fb + '：' : '') + `支給日 ${all[0] ? all[0].payDate : '—'}`;
+  const need = d.rows.filter(r => r.needTax);
   $('monthNotice').innerHTML = (need.length ? `<div class="notice">乙欄で 88,000円以上の人は所得税を表で調べて「勤怠」に手入力してください：${need.map(r => esc(r.name)).join('、')}</div>` : '')
     + (d.stNote ? `<div class="notice">${esc(d.stNote)}</div>` : '');
   // 事業別
@@ -295,15 +305,17 @@ function renderMonth() {
     + `<tr class="total"><td>合計</td>${KINDS.map(x => `<td>${yen(bk.reduce((s, k) => s + biz[k][x], 0))}</td>`).join('')}<td>${yen(sum('gross'))}</td></tr></tbody>`
     : '<tbody><tr><td class="empty">この月のデータはまだありません</td></tr></tbody>';
   // 一覧
-  const rows = filterRows(all, $('mSearch').value, $('mKind').value, $('mBiz').value);
+  const rows = pickRows();
+  const line = r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc(r.biz)}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td>${hasSlip(r) ? `<button class="ghost sm" data-slip="${esc(r.id)}" data-biz="${esc(r.biz)}">明細</button>` : ''}</td></tr>`;
+  const grp = k => { const g = rows.filter(r => r.biz === k); return `<tr class="grp"><td colspan="10">${esc(k || '（事業なし）')}<span class="muted small">　${heads(g)}人・総支給 ${yen(g.reduce((t, r) => t + r.gross, 0))}・差引支給 ${yen(g.reduce((t, r) => t + r.net, 0))}</span></td></tr>` + g.map(line).join(''); };
   $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">区分</th><th class="l">事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
-    + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td>${hasSlip(r) ? `<button class="ghost sm" data-slip="${esc(r.id)}">明細</button>` : ''}</td></tr>`).join('')
+    + [...new Set(rows.map(r => r.biz))].map(grp).join('')
     + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
-  $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => latest(() => openSlips([state.month.rows.find(r => r.id === b.dataset.slip)])));
+  $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => latest(() => openSlips(splitBiz(state.month.rows).filter(r => r.id === b.dataset.slip && String(r.biz) === b.dataset.biz))));
   $('fixBtn').textContent = d.fixed ? '確定を取り消す' : 'この月を確定';
   $('fixBtn').className = d.fixed ? 'ghost' : 'primary';
 }
-$('printAll').onclick = () => latest(() => openSlips(filterRows(state.month.rows, $('mSearch').value, $('mKind').value, $('mBiz').value)));
+$('printAll').onclick = () => latest(() => openSlips(pickRows()));
 // 明細は、裏で最新を確認している途中なら、それが済んでから開く（古い数字で印刷しない）
 function latest(f) {
   if (!monthReady() || snapOn()) return;
@@ -323,14 +335,13 @@ $('fixBtn').onclick = () => {
 
 // ===== 給与明細 =====
 // 社員・アルバイトは給与明細を1枚、業務委託は事業ごとに御支払通知書を1枚ずつ
-// 月次で事業を選んでいるときは、その事業の通知書だけ出す（兼務の人のほかの事業の分は出さない）
-const slipNotices = r => { const b = $('mBiz').value; return b ? r.notices.filter(n => n.biz === b) : r.notices; };
-const hasSlip = r => !r.notices || slipNotices(r).length > 0;
+// rows は splitBiz で事業ごとに分けた行。押した行の事業の通知書だけ出す（兼務の人のほかの事業の分は出さない）
+const hasSlip = r => !r.notices || !!r.n;
 function openSlips(rows) {
-  rows = rows.filter(r => r && hasSlip(r));
+  rows = rows.filter(hasSlip);
   if (!rows.length) { $('slipClose').onclick(); say('出せる明細がありません', true); return; }
-  state.slipIds = rows.map(r => r.id);
-  $('slips').innerHTML = rows.map(r => r.notices ? slipNotices(r).map(n => noticeHtml(r, n)).join('') : slipHtml(r)).join('');
+  state.slipKeys = rows.map(r => r.id + '|' + r.biz);
+  $('slips').innerHTML = rows.map(r => r.n ? noticeHtml(r.src, r.n) : slipHtml(r.src)).join('');
   $('slips').querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => savePdf([b.closest('.slip')]));
   bindSlipEdit();
   $('slipPdfAll').textContent = `PDFを保存（${$('slips').querySelectorAll('.slip').length}件）`;
@@ -390,8 +401,8 @@ function bindSlipEdit() {
   const send = (pid, edits, msgEl) => {
     msgEl.textContent = '保存中…';
     saveMonth('saveSlipEdits', state.ym, pid, edits).then(() => {
-      const ids = state.slipIds || [];
-      openSlips(state.month.rows.filter(r => ids.includes(r.id)));
+      const keys = state.slipKeys || [];
+      openSlips(splitBiz(state.month.rows).filter(r => keys.includes(r.id + '|' + r.biz)));
     }).catch(e => { if (e.message !== 'auth') msgEl.textContent = e.message; });
   };
   $('slips').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const p = b.closest('.slip').querySelector('.slip-edit'); p.hidden = !p.hidden; });
