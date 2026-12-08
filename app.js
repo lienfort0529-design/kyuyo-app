@@ -180,12 +180,14 @@ function showMonth(d) {
   lockSnap();
   if (snapOn()) snapSay(); else say(hm((state.months[d.ym] || { at: Date.now() }).at) + ' 時点');
 }
+// 見ている月の1つ前を、裏で読んでおく（‹ を押したらすぐ一覧が出る）
+function warmPrev(ym) { const prev = shiftYm(ym, -1), m = state.months[prev]; if (prev >= '2026-01' && (!m || m.d.snap) && !state.pending[prev]) fetchMonth(prev).catch(() => {}); }
 function loadMonth(fresh) {
   const ym = state.ym, gen = state.gen, hit = state.months[ym];
   const back = !!hit && !fresh; // もう画面に出せるものがある
   if (hit && state.month !== hit.d) showMonth(hit.d);
   const snap = back && !!hit.d.snap;
-  if (back && !snap && Date.now() - hit.at < STALE) { if (state.snapInit) snapSay(); else say(hm(hit.at) + ' 時点'); return Promise.resolve(); }
+  if (back && !snap && Date.now() - hit.at < STALE) { if (state.snapInit) snapSay(); else say(hm(hit.at) + ' 時点'); warmPrev(ym); return Promise.resolve(); }
   if (!monthReady()) { $('shell').classList.add('old'); $('fixedTag').hidden = true; }
   if (snap) snapSay(); else say(back ? hm(hit.at) + ' 時点（新しいか確認中…）' : '読み込み中…');
   return fetchMonth(ym, fresh || back).then(d => {
@@ -194,9 +196,7 @@ function loadMonth(fresh) {
     showMonth(d);
     if (back) freshInit(false); // 人員なども、今読んだ最新に合わせる
     else if (!fresh && d.age > STALE) loadMonth(); // サーバーが覚えていた古い分を先に出したので、裏で最新を読む
-    // 前の月もよく見るので、裏で1回読んでおく
-    const prev = shiftYm(ym, -1);
-    if (!state.warmed) { state.warmed = true; if (!state.months[prev] || state.months[prev].d.snap) fetchMonth(prev).catch(() => {}); }
+    warmPrev(ym);
   }).catch(e => { if (ym === state.ym && gen === state.gen) { if (snap && e.message !== 'auth') snapSay(true); else fail(e); } });
 }
 // 人員・設定が10分より古ければ裏で読み直す（編集中は差し替えない）
