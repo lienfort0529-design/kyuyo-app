@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=20261208f">
+<link rel="stylesheet" href="app.css?v=20261208g">
 </head>
 <body>
 <section id="login" class="login" hidden>
@@ -262,11 +262,22 @@
   </form>
 </dialog>
 
+<!-- PDFの保存先（最初の1回だけ） -->
+<dialog id="dirDlg">
+  <div class="dlg">
+    <h2>PDFの保存先を選んでください</h2>
+    <p class="muted small">OneDrive の中にある、下の名前のフォルダを選んでください。一度選ぶと、次からは自動でそこに保存します。Chrome の確認が出たら「アクセスのたびに許可」を選ぶと、毎回は聞かれません。</p>
+    <div id="dirRows"></div>
+    <p class="err small" id="dirErr"></p>
+    <div class="dlg-acts"><button type="button" class="ghost" id="dirDown">今回はダウンロードに保存</button><span style="flex:1"></span><button type="button" class="ghost" id="dirCancel">やめる</button></div>
+  </div>
+</dialog>
+
 <!-- 給与明細 -->
 <div id="slipView" hidden>
   <div class="slip-bar no-print">
     <button class="ghost" id="slipClose">‹ 戻る</button>
-    <span style="flex:1"></span>
+    <span style="flex:1" id="slipMsg" class="small" role="status"></span>
     <button class="ghost" id="slipPrint">印刷</button>
     <button class="primary" id="slipPdfAll">PDFを保存</button>
   </div>
@@ -274,7 +285,7 @@
 </div>
 
 <script async src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-<script src="app.js?v=20261208f"></script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261208f');</script>
+<script src="app.js?v=20261208g"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=20261208g');</script>
 </body>
 </html>
