@@ -321,3 +321,5 @@ main { max-width: 1280px; }
 .busy main { opacity: .5; pointer-events: none; }
 .old #tab-month, .old #tab-att, .old #tab-fee { opacity: .35; pointer-events: none; }
 .snap [inert]:not(#monthTbl):not(#feeTbl), .snap #monthTbl button, .snap #feeTbl button, .tabs button:disabled { opacity: .4; }
+#monthTbl .grp-act { float: right; display: flex; gap: 6px; flex-wrap: wrap; }
+#monthTbl tr.grp .tag { margin-left: 8px; }
