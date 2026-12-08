@@ -313,3 +313,10 @@ main { max-width: 1280px; }
 #monthTbl td:nth-child(2) { white-space: normal; min-width: 5em; }
 /* 業務委託：この月の報酬を事業ごとに分ける見出し（2026-12-03） */
 #feeTbl tr.grp td { text-align: left; background: var(--grid); font-weight: 700; padding-top: 10px; }
+
+/* 更新ボタン・月を切り替えている間（前の月の数字を薄くする。2026-12-08） */
+.out { cursor: pointer; white-space: nowrap; flex: none; }
+.out:disabled { opacity: .6; cursor: default; }
+#refresh { color: #fff; padding: 4px 10px; }
+.busy main { opacity: .5; pointer-events: none; }
+.old #tab-month, .old #tab-att, .old #tab-fee { opacity: .35; pointer-events: none; }
