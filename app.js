@@ -52,7 +52,7 @@ function boot() {
 
 function start(d) {
   $('shell').hidden = false;
-  setInit(d);
+  setInit(d); state.initAt = Date.now() - (d.age || 0);
   // 事業責任者：担当事業だけ。確定・年間・設定・削除は出さない
   state.me = d.me || { role: 'admin' };
   const admin = state.me.role === 'admin';
@@ -84,9 +84,9 @@ function showTab(t) {
   ['month', 'att', 'fee', 'people', 'year', 'set'].forEach(k => $('tab-' + k).hidden = k !== t);
   $('ymBar').hidden = !MONTH_TABS.includes(t);
   if (MONTH_TABS.includes(t)) loadMonth();
-  if (t === 'people') renderPeople();
+  if (t === 'people') { renderPeople(); freshInit(true); }
   if (t === 'year') loadYear();
-  if (t === 'set') { renderSettings(); loadManagers(); }
+  if (t === 'set') { renderSettings(); loadManagers(); freshInit(true); }
 }
 
 // ===== 月 =====
@@ -94,8 +94,8 @@ $('ym').onchange = () => { if ($('ym').value) { state.ym = $('ym').value; loadMo
 $('prevM').onclick = () => { state.ym = shiftYm(state.ym, -1); $('ym').value = state.ym; loadMonth(); };
 $('nextM').onclick = () => { state.ym = shiftYm(state.ym, 1); $('ym').value = state.ym; loadMonth(); };
 
-// 一度読んだ月はすぐ出す。5分より古ければ裏で読み直す（入力中なら差し替えない）
-const STALE = 5 * 60 * 1000;
+// 覚えている計算（画面・サーバー）をすぐ出す。10分より古ければ、裏でシートの最新を読んで差し替える（入力中なら差し替えない）
+const STALE = 10 * 60 * 1000;
 const monthReady = () => state.month && state.month.ym === state.ym; // 画面に出ているのが、選んでいる月か
 const hm = t => { const d = new Date(t); return d.getHours() + ':' + pad(d.getMinutes()); };
 // 覚えた計算を忘れる。ym を渡すとその月だけ（勤怠・報酬の保存はほかの月に関係ない）
@@ -103,7 +103,7 @@ function invalidate(ym) { state.gen++; if (ym) delete state.months[ym]; else sta
 function fetchMonth(ym, fresh) {
   if (state.pending[ym]) return state.pending[ym];
   const gen = state.gen;
-  const p = api('month', ym, !!fresh).then(d => { if (gen === state.gen) state.months[ym] = { d, at: Date.now() }; return d; })
+  const p = api('month', ym, !!fresh).then(d => { if (gen === state.gen) state.months[ym] = { d, at: Date.now() - (d.age || 0) }; return d; })
     .finally(() => { if (state.pending[ym] === p) delete state.pending[ym]; });
   return state.pending[ym] = p;
 }
@@ -122,14 +122,30 @@ function loadMonth(fresh) {
   if (back && Date.now() - hit.at < STALE) { say(hm(hit.at) + ' 時点'); return Promise.resolve(); }
   if (!monthReady()) { $('shell').classList.add('old'); $('fixedTag').hidden = true; }
   say(back ? hm(hit.at) + ' 時点（新しいか確認中…）' : '読み込み中…');
-  return fetchMonth(ym, fresh).then(d => {
+  return fetchMonth(ym, fresh || back).then(d => {
     if (ym !== state.ym || gen !== state.gen) return;
     if (back && (monthDirty() || monthFocus())) { state.months[ym] = hit; say(hm(hit.at) + ' 時点（入力中なので更新していません）'); return; }
     showMonth(d);
+    if (back) freshInit(false); // 人員なども、今読んだ最新に合わせる
+    else if (!fresh && d.age > STALE) loadMonth(); // サーバーが覚えていた古い分を先に出したので、裏で最新を読む
     // 前の月もよく見るので、裏で1回読んでおく
     const prev = shiftYm(ym, -1);
     if (!state.warmed) { state.warmed = true; if (!state.months[prev]) fetchMonth(prev).catch(() => {}); }
   }).catch(e => { if (ym === state.ym && gen === state.gen) fail(e); });
+}
+// 人員・設定が10分より古ければ裏で読み直す（編集中は差し替えない）
+function freshInit(fresh) {
+  if (Date.now() - state.initAt < STALE) return;
+  const gen = state.gen;
+  api('init', fresh).then(d => {
+    if (gen !== state.gen || $('pDlg').open) return;
+    if (MONTH_TABS.includes(state.tab) && (monthDirty() || monthFocus())) return;
+    if (state.tab === 'set' && (dirtyIn(SET_INPUTS) || SET_INPUTS.some(id => $(id).contains(document.activeElement)))) return;
+    setInit(d); state.initAt = Date.now() - (d.age || 0);
+    if (state.tab === 'people') renderPeople();
+    if (state.tab === 'set') renderSettings();
+    if (MONTH_TABS.includes(state.tab) && monthReady()) showMonth(state.month);
+  }).catch(() => {});
 }
 // 今の月を変える保存。保存した後の計算も1回の通信で受け取って出す
 function saveMonth(fn, ...args) {
@@ -139,8 +155,9 @@ function saveMonth(fn, ...args) {
   state.saving = true;
   return call(fn, args, ym).then(o => {
     invalidate(ym);
-    if (o.month) state.months[ym] = { d: o.month, at: Date.now() };
-    return loadMonth();
+    if (!o.month) return loadMonth();
+    state.months[ym] = { d: o.month, at: Date.now() - (o.month.age || 0) };
+    if (ym === state.ym) showMonth(o.month); else return loadMonth();
   }, e => { invalidate(); say(''); throw e; }) // 届いたかわからないので、次に開いたとき読み直す
     .finally(() => { state.saving = false; });
 }
@@ -162,7 +179,7 @@ $('refresh').onclick = () => {
   b.disabled = true; b.textContent = '更新中…'; $('shell').classList.add('busy');
   invalidate();
   const gen = state.gen;
-  const init = api('init').then(d => { if (gen === state.gen && !$('pDlg').open) { setInit(d); return true; } });
+  const init = api('init', true).then(d => { if (gen === state.gen && !$('pDlg').open) { setInit(d); state.initAt = Date.now(); return true; } });
   const tab = MONTH_TABS.includes(t) ? fetchMonth(state.ym, true) : t === 'year' ? loadYear(true) : null;
   Promise.all([init, tab]).then(([ok]) => {
     if (!ok || gen !== state.gen) return false;
@@ -218,11 +235,19 @@ function renderMonth() {
   $('monthTbl').innerHTML = '<thead><tr><th>氏名</th><th class="l">区分</th><th class="l">事業</th><th>総支給</th><th>課税対象</th><th>所得税</th><th>住民税</th><th>その他</th><th>差引支給</th><th></th></tr></thead><tbody>'
     + rows.map(r => `<tr data-id="${esc(r.id)}"><td>${esc(r.name)}${r.needTax ? '<span class="tag warn">所得税未入力</span>' : ''}</td><td class="l">${kindOf(r)}</td><td class="l">${esc((r.bizSplit || []).map(b => b.biz).join('・'))}</td><td>${yen(r.gross)}</td><td>${yen(r.taxable)}</td><td>${yen(r.tax)}</td><td>${yen(r.resident)}</td><td>${yen(r.other)}</td><td><b>${yen(r.net)}</b></td><td><button class="ghost sm" data-slip="${esc(r.id)}">明細</button></td></tr>`).join('')
     + (rows.length ? '' : '<tr><td colspan="10" class="empty">該当する人がいません</td></tr>') + '</tbody>';
-  $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => openSlips([d.rows.find(r => r.id === b.dataset.slip)]));
+  $('monthTbl').querySelectorAll('[data-slip]').forEach(b => b.onclick = () => latest(() => openSlips([state.month.rows.find(r => r.id === b.dataset.slip)])));
   $('fixBtn').textContent = d.fixed ? '確定を取り消す' : 'この月を確定';
   $('fixBtn').className = d.fixed ? 'ghost' : 'primary';
 }
-$('printAll').onclick = () => { const d = state.month; if (d) openSlips(filterRows(d.rows, $('mSearch').value, $('mKind').value, $('mBiz').value)); };
+$('printAll').onclick = () => latest(() => openSlips(filterRows(state.month.rows, $('mSearch').value, $('mKind').value, $('mBiz').value)));
+// 明細は、裏で最新を確認している途中なら、それが済んでから開く（古い数字で印刷しない）
+function latest(f) {
+  if (!monthReady()) return;
+  const ym = state.ym, gen = state.gen, hit = state.months[ym], p = state.pending[ym];
+  if (!p || !hit || Date.now() - hit.at < STALE) return f();
+  say('最新を確認してから開きます…');
+  p.then(d => { if (ym !== state.ym || gen !== state.gen) return; if (state.month !== d) { state.month = d; renderMonth(); } f(); }).catch(fail);
+}
 let fixArm = 0;
 $('fixBtn').onclick = () => {
   const d = state.month; if (!d) return;
@@ -632,6 +657,7 @@ $('pSave').onclick = () => {
   document.querySelectorAll('#pDlg [name]').forEach(el => { if (!el.closest('[hidden]')) p[el.name] = el.type === 'number' ? numOrBlank(el.value) : el.value.trim(); });
   p.兼務事業 = [...$('pKen').querySelectorAll('[data-ken]:checked')].map(c => c.dataset.ken).filter(b => b !== p.所属事業).join(',');
   $('pErr').textContent = '保存中…';
+  if (p.ID) p._orig = Object.assign({}, editing);
   api('savePerson', p).then(saved => {
     invalidate();
     const i = state.people.findIndex(x => x.ID === saved.ID);
@@ -681,8 +707,8 @@ function loadYear(fresh) {
   const y = state.year, a = state.annual;
   if (a && a.year === y && !fresh && Date.now() - state.annualAt < STALE) { renderYear(); return Promise.resolve(); }
   const gen = state.gen;
-  $('yNote').textContent = '読み込み中…';
-  return api('annual', y, !!fresh).then(d => { if (y !== state.year || gen !== state.gen) return; state.annual = d; state.annualAt = Date.now(); renderYear(); }).catch(e => { if (e.message !== 'auth') $('yNote').textContent = e.message; });
+  if (!(a && a.year === y)) $('yNote').textContent = '読み込み中…';
+  return api('annual', y, !!fresh).then(d => { if (y !== state.year || gen !== state.gen) return; state.annual = d; state.annualAt = Date.now() - (d.age || 0); renderYear(); if (!fresh && d.age > STALE && state.tab === 'year') { $('yNote').textContent += '　最新を確認中…'; return loadYear(true); } }).catch(e => { if (e.message !== 'auth') $('yNote').textContent = e.message; });
 }
 function renderYear() {
   const d = state.annual; if (!d) return;
