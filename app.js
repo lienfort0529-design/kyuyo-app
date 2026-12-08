@@ -1,6 +1,6 @@
 // 給与管理（GitHub Pages）。データは Apps Script「給与管理API」
 const API_URL = 'https://script.google.com/macros/s/AKfycbzfDB7qWwrDIopBHLIH34zLu9vflIpP0dejBXhr14lSZSXCole3aM1YYYiBa0GsMoKYrg/exec';
-const KEY = { pass: 'kyPass', tab: 'kyTab' }; // localStorage は他のアプリと同じオリジンなので ky〜
+const KEY = { pass: 'kyPass', tab: 'kyTab', snap: 'kySnap' }; // localStorage は他のアプリと同じオリジンなので ky〜
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -20,7 +20,12 @@ function call(fn, args, month) {
   if (!API_URL) return Promise.reject(new Error('API の URL がまだ入っていません（app.js の API_URL）'));
   return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args, month, pass: store.get(KEY.pass, '') }) })
     .then(r => r.json()).then(o => {
-      if (o.auth) { showLogin('合言葉が違います'); throw new Error('auth'); }
+      if (o.auth) {
+        store.del(KEY.snap);
+        if (state.snapInit) { store.del(KEY.pass); location.reload(); } // 前回の内容を出している途中で合言葉が使えないとわかった。数字ごと消して入口に戻す
+        else showLogin('合言葉が違います');
+        throw new Error('auth');
+      }
       if (o.error) throw new Error(o.error);
       return o;
     });
@@ -37,22 +42,36 @@ const byId = id => state.people.find(p => p.ID === id) || {};
 // ===== 入口 =====
 function showLogin(msg) { $('shell').hidden = true; $('login').hidden = false; $('loginErr').textContent = msg || ''; $('pass').focus(); }
 $('loginBtn').onclick = () => {
+  store.del(KEY.snap); // 前に入っていた人の分を出さない
   store.set(KEY.pass, $('pass').value.trim());
   $('loginErr').textContent = '確認中…';
   invalidate(); state.month = null;
   boot().then(d => { $('login').hidden = true; start(d); }).catch(e => { if (e.message !== 'auth') $('loginErr').textContent = e.message; });
 };
 $('pass').onkeydown = e => { if (e.key === 'Enter') $('loginBtn').click(); };
-$('logout').onclick = () => { store.del(KEY.pass); location.reload(); }; // 前の人の数字を画面に残さない
+$('logout').onclick = () => { store.del(KEY.snap); store.del(KEY.pass); location.reload(); }; // 前の人の数字を画面に残さない
 // 人員などと、今の月の計算を同時に頼む（順番に待たない）
-function boot() {
+function boot(fresh) {
+  state.pass = store.get(KEY.pass, '');
   if (MONTH_TABS.includes(store.get(KEY.tab, 'month'))) fetchMonth(state.ym).catch(() => {});
-  return api('init');
+  return fresh ? api('init', true) : api('init');
 }
 
 function start(d) {
   $('shell').hidden = false;
-  setInit(d); state.initAt = Date.now() - (d.age || 0);
+  applyInit(d);
+  openTab();
+}
+function openTab() {
+  $('ym').value = state.ym;
+  const ys = []; for (let y = 2026; y <= now.getFullYear() + 1; y++) ys.push(y);
+  $('yYear').innerHTML = ys.map(y => `<option value="${y}">${y}年（支払った年）</option>`).join('');
+  $('yYear').value = state.year;
+  showTab(store.get(KEY.tab, 'month'));
+}
+// サーバーから届いた人員など（snap＝端末に残した前回の分）を使う
+function applyInit(d, snap) {
+  setInit(d); state.initAt = Date.now() - (d.age || 0); state.snapInit = !!snap; state.snapErr = false;
   // 事業責任者：担当事業だけ。確定・年間・設定・削除は出さない
   state.me = d.me || { role: 'admin' };
   const admin = state.me.role === 'admin';
@@ -60,11 +79,7 @@ function start(d) {
   ['year', 'set'].forEach(t => document.querySelector(`.tabs [data-tab=${t}]`).hidden = !admin);
   $('fixBtn').hidden = !admin;
   if (!admin && ['year', 'set'].includes(store.get(KEY.tab, 'month'))) store.set(KEY.tab, 'month');
-  $('ym').value = state.ym;
-  const ys = []; for (let y = 2026; y <= now.getFullYear() + 1; y++) ys.push(y);
-  $('yYear').innerHTML = ys.map(y => `<option value="${y}">${y}年（支払った年）</option>`).join('');
-  $('yYear').value = state.year;
-  showTab(store.get(KEY.tab, 'month'));
+  lockSnap(); saveSnap();
 }
 function setInit(d) {
   state.people = d.people; state.biz = d.biz; state.settings = d.settings; if (d.bizInfo) state.bizInfo = d.bizInfo; if (d.issuers) state.issuers = d.issuers;
@@ -74,6 +89,46 @@ function setInit(d) {
   { const v = $('fBiz').value; $('fBiz').innerHTML = opts; $('fBiz').value = v; }
   document.querySelector('#pDlg [name=所属事業]').innerHTML = d.biz.map(b => `<option>${esc(b)}</option>`).join('');
 }
+
+// ===== 前回の画面（端末に残す） =====
+// 開いたらすぐ前回の数字を出し、裏で最新に差し替える。最新が届くまで、入力・保存・確定・明細は使えない
+// 残すのは今月と先月の計算と、その表示に使う項目だけ。口座・住所・電話・生年月日などは残さない。ログアウトで消す
+const SNAP_PEOPLE = ['ID', '氏名', '区分', '所属事業', '兼務事業', '状態', '時給', '基本給', '通勤手当', '受託者ID', 'シートID'];
+const SNAP_DROP = ['金融機関', '支店', '口座種別', '口座番号'];
+const snapYms = () => { const d = new Date(), ym = d.getFullYear() + '-' + pad(d.getMonth() + 1); return [ym, shiftYm(ym, -1)]; };
+function saveSnap() {
+  // 別のタブでログアウト・別の人がログインしていたら残さない
+  if (state.snapInit || !state.me || !state.pass || store.get(KEY.pass, '') !== state.pass) return;
+  const months = {}; snapYms().forEach(ym => { if (state.months[ym]) months[ym] = { d: state.months[ym].d, at: state.months[ym].at }; });
+  if (!Object.keys(months).length) return;
+  const people = state.people.map(p => Object.fromEntries(SNAP_PEOPLE.map(k => [k, p[k]])));
+  const o = { v: 1, init: { people, biz: state.biz, settings: {}, me: state.me }, months };
+  store.set(KEY.snap, JSON.parse(JSON.stringify(o, (k, v) => SNAP_DROP.includes(k) || k === 'snap' ? undefined : v)));
+}
+// 前回の分を出せたら true
+function startSnap() {
+  const s = store.get(KEY.snap, null);
+  if (!s || s.v !== 1 || !s.months || !s.months[state.ym] || !MONTH_TABS.includes(store.get(KEY.tab, 'month'))) return false;
+  try {
+    snapYms().forEach(ym => { if (s.months[ym]) { s.months[ym].d.snap = true; state.months[ym] = s.months[ym]; } });
+    $('shell').hidden = false;
+    applyInit(s.init, true);
+    openTab();
+    return true;
+  } catch (e) { store.del(KEY.snap); state.months = {}; state.pending = {}; state.month = null; state.me = null; state.snapInit = false; state.gen++; $('shell').hidden = true; return false; }
+}
+const snapOn = () => !!(state.snapInit || (state.month && state.month.snap)); // 画面に前回の分が混ざっているか
+function lockSnap() {
+  const on = snapOn();
+  $('shell').classList.toggle('snap', on);
+  document.querySelectorAll('#attForm, #attGrid, #feeEdit, #feeTbl, #monthTbl, #printAll, #fixBtn, #tab-att .att-save, #tab-fee .att-save').forEach(el => { el.inert = on; });
+  ['people', 'year', 'set'].forEach(t => { document.querySelector(`.tabs [data-tab=${t}]`).disabled = !!state.snapInit; });
+}
+const snapSay = err => {
+  err = err || state.snapErr;
+  const t = new Date((state.months[state.ym] || {}).at || Date.now()), day = t.toDateString() === new Date().toDateString() ? '' : `${t.getMonth() + 1}/${t.getDate()} `;
+  say(`前回の内容（${day}${hm(t)} 時点）・` + (err ? '最新を確認できませんでした。「更新」を押してください' : '最新を確認中…'), err);
+};
 
 // ===== タブ =====
 const MONTH_TABS = ['month', 'att', 'fee'];
@@ -103,9 +158,15 @@ function invalidate(ym) { state.gen++; if (ym) delete state.months[ym]; else sta
 function fetchMonth(ym, fresh) {
   if (state.pending[ym]) return state.pending[ym];
   const gen = state.gen;
-  const p = api('month', ym, !!fresh).then(d => { if (gen === state.gen) state.months[ym] = { d, at: Date.now() - (d.age || 0) }; return d; })
+  const old = state.months[ym];
+  const p = (old && old.d.snap ? afterSnap(ym) : api('month', ym, !!fresh)).then(d => { if (gen === state.gen) { state.months[ym] = { d, at: Date.now() - (d.age || 0) }; saveSnap(); } return d; })
     .finally(() => { if (state.pending[ym] === p) delete state.pending[ym]; });
   return state.pending[ym] = p;
+}
+// 前回の分を出している間：サーバーが覚えている分（10分以内なら使う）とシートの読み直しを同時に頼み、先に届いた方を使う
+function afterSnap(ym) {
+  const full = api('month', ym, true), quick = api('month', ym, false).then(d => d.age > STALE ? full : d);
+  return new Promise((ok, ng) => { let n = 0; const bad = e => { if (++n === 2) ng(e); }; quick.then(ok, bad); full.then(ok, bad); });
 }
 function showMonth(d) {
   state.month = d;
@@ -113,29 +174,31 @@ function showMonth(d) {
   $('fixedTag').hidden = !d.fixed;
   if (d.fixed) $('fixedTag').textContent = '確定済み ' + d.fixedAt;
   renderMonth(); renderAtt(); renderFee();
-  say(hm((state.months[d.ym] || { at: Date.now() }).at) + ' 時点');
+  lockSnap();
+  if (snapOn()) snapSay(); else say(hm((state.months[d.ym] || { at: Date.now() }).at) + ' 時点');
 }
 function loadMonth(fresh) {
   const ym = state.ym, gen = state.gen, hit = state.months[ym];
   const back = !!hit && !fresh; // もう画面に出せるものがある
   if (hit && state.month !== hit.d) showMonth(hit.d);
-  if (back && Date.now() - hit.at < STALE) { say(hm(hit.at) + ' 時点'); return Promise.resolve(); }
+  const snap = back && !!hit.d.snap;
+  if (back && !snap && Date.now() - hit.at < STALE) { if (state.snapInit) snapSay(); else say(hm(hit.at) + ' 時点'); return Promise.resolve(); }
   if (!monthReady()) { $('shell').classList.add('old'); $('fixedTag').hidden = true; }
-  say(back ? hm(hit.at) + ' 時点（新しいか確認中…）' : '読み込み中…');
+  if (snap) snapSay(); else say(back ? hm(hit.at) + ' 時点（新しいか確認中…）' : '読み込み中…');
   return fetchMonth(ym, fresh || back).then(d => {
     if (ym !== state.ym || gen !== state.gen) return;
-    if (back && (monthDirty() || monthFocus())) { state.months[ym] = hit; say(hm(hit.at) + ' 時点（入力中なので更新していません）'); return; }
+    if (back && !snap && (monthDirty() || monthFocus())) { state.months[ym] = hit; say(hm(hit.at) + ' 時点（入力中なので更新していません）'); return; }
     showMonth(d);
     if (back) freshInit(false); // 人員なども、今読んだ最新に合わせる
     else if (!fresh && d.age > STALE) loadMonth(); // サーバーが覚えていた古い分を先に出したので、裏で最新を読む
     // 前の月もよく見るので、裏で1回読んでおく
     const prev = shiftYm(ym, -1);
-    if (!state.warmed) { state.warmed = true; if (!state.months[prev]) fetchMonth(prev).catch(() => {}); }
-  }).catch(e => { if (ym === state.ym && gen === state.gen) fail(e); });
+    if (!state.warmed) { state.warmed = true; if (!state.months[prev] || state.months[prev].d.snap) fetchMonth(prev).catch(() => {}); }
+  }).catch(e => { if (ym === state.ym && gen === state.gen) { if (snap && e.message !== 'auth') snapSay(true); else fail(e); } });
 }
 // 人員・設定が10分より古ければ裏で読み直す（編集中は差し替えない）
 function freshInit(fresh) {
-  if (Date.now() - state.initAt < STALE) return;
+  if (state.snapInit || Date.now() - state.initAt < STALE) return;
   const gen = state.gen;
   api('init', fresh).then(d => {
     if (gen !== state.gen || $('pDlg').open) return;
@@ -149,6 +212,7 @@ function freshInit(fresh) {
 }
 // 今の月を変える保存。保存した後の計算も1回の通信で受け取って出す
 function saveMonth(fn, ...args) {
+  if (snapOn()) return Promise.reject(new Error('最新を確認しています。少し待ってから押してください'));
   if (!monthReady()) return Promise.reject(new Error('この月を読み込んでから押してください'));
   if (state.saving) return Promise.reject(new Error('前の保存が終わるまで待ってください'));
   const ym = state.ym;
@@ -156,7 +220,7 @@ function saveMonth(fn, ...args) {
   return call(fn, args, ym).then(o => {
     invalidate(ym);
     if (!o.month) return loadMonth();
-    state.months[ym] = { d: o.month, at: Date.now() - (o.month.age || 0) };
+    state.months[ym] = { d: o.month, at: Date.now() - (o.month.age || 0) }; saveSnap();
     if (ym === state.ym) showMonth(o.month); else return loadMonth();
   }, e => { invalidate(); say(''); throw e; }) // 届いたかわからないので、次に開いたとき読み直す
     .finally(() => { state.saving = false; });
@@ -179,7 +243,7 @@ $('refresh').onclick = () => {
   b.disabled = true; b.textContent = '更新中…'; $('shell').classList.add('busy');
   invalidate();
   const gen = state.gen;
-  const init = api('init', true).then(d => { if (gen === state.gen && !$('pDlg').open) { setInit(d); state.initAt = Date.now(); return true; } });
+  const init = api('init', true).then(d => { if (gen === state.gen && !$('pDlg').open) { applyInit(d); return true; } });
   const tab = MONTH_TABS.includes(t) ? fetchMonth(state.ym, true) : t === 'year' ? loadYear(true) : null;
   Promise.all([init, tab]).then(([ok]) => {
     if (!ok || gen !== state.gen) return false;
@@ -242,7 +306,7 @@ function renderMonth() {
 $('printAll').onclick = () => latest(() => openSlips(filterRows(state.month.rows, $('mSearch').value, $('mKind').value, $('mBiz').value)));
 // 明細は、裏で最新を確認している途中なら、それが済んでから開く（古い数字で印刷しない）
 function latest(f) {
-  if (!monthReady()) return;
+  if (!monthReady() || snapOn()) return;
   const ym = state.ym, gen = state.gen, hit = state.months[ym], p = state.pending[ym];
   if (!p || !hit || Date.now() - hit.at < STALE) return f();
   say('最新を確認してから開きます…');
@@ -798,5 +862,9 @@ $('saveBiz').onclick = () => {
 };
 
 // ===== 起動 =====
-if (store.get(KEY.pass, '')) boot().then(start).catch(e => { if (e.message !== 'auth') showLogin(e.message); });
+if (store.get(KEY.pass, '')) {
+  const snap = startSnap();
+  // 途中で「更新」を押して先に最新になっていたら、遅れて届いた分は使わない
+  boot(snap).then(d => { if (snap && !state.snapInit) return; start(d); if (snap && monthReady()) showMonth(state.month); }).catch(e => { if (e.message === 'auth') return; if (!snap) showLogin(e.message); else if (state.snapInit) { state.snapErr = true; snapSay(); } });
+}
 else showLogin();
