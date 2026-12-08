@@ -356,6 +356,7 @@ function openSlips(rows) {
   $('slips').querySelectorAll('[data-pdf]').forEach(b => b.onclick = () => savePdf([b.closest('.slip')]));
   bindSlipEdit();
   $('slipPdfAll').textContent = `PDFを保存（${$('slips').querySelectorAll('.slip').length}件）`;
+  $('slipMsg').textContent = '';
   $('slipView').hidden = false; $('shell').hidden = true;
   window.scrollTo(0, 0);
 }
@@ -363,12 +364,72 @@ $('slipClose').onclick = () => { $('slipView').hidden = true; $('shell').hidden 
 $('slipPrint').onclick = () => window.print();
 $('slipPdfAll').onclick = () => savePdf([...$('slips').querySelectorAll('.slip')]);
 
+// ===== PDFの保存先 =====
+// 住宅設備は「フォート支払い通知書」、それ以外は「エナジー支払い通知書」のフォルダに入れる（2026-12-08）
+// フォルダは最初に1回だけ選んでもらい、この端末のブラウザ（IndexedDB）に覚える。使えるのはパソコンの Chrome・Edge で管理者のときだけ。ほかは今までどおりダウンロード
+const FORT = 'フォート支払い通知書', ENERGY = 'エナジー支払い通知書';
+const pdfFolder = biz => /^住宅設備/.test(biz || '') ? FORT : ENERGY;
+const canPickDir = () => !!window.showDirectoryPicker && !!window.indexedDB && state.me && state.me.role === 'admin';
+// フォルダの覚え書き。v を渡すと入れる、渡さなければ出す
+const dirDb = (name, v) => new Promise((ok, ng) => {
+  const q = indexedDB.open('kyuyo-dirs', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('dir');
+  q.onerror = () => ng(q.error);
+  q.onsuccess = () => {
+    const db = q.result, t = db.transaction('dir', v ? 'readwrite' : 'readonly'), r = v ? t.objectStore('dir').put(v, name) : t.objectStore('dir').get(name);
+    t.oncomplete = () => { db.close(); ok(v || r.result || null); };
+    t.onerror = t.onabort = () => { db.close(); ng(t.error); };
+  };
+});
+// そのフォルダに今すぐ書けるなら返す。ask＝ブラウザの許可の確認を出してよい（ボタンを押した直後だけ出せる）
+async function readyDir(name, ask) {
+  try {
+    const h = await dirDb(name); if (!h) return null;
+    const o = { mode: 'readwrite' };
+    if (await h.queryPermission(o) !== 'granted' && !(ask && await h.requestPermission(o) === 'granted')) return null;
+    for await (const k of h.keys()) break; // フォルダが消えた・移ったときは、ここで失敗する
+    return h;
+  } catch (e) { return null; }
+}
+// 使うフォルダを全部そろえる。足りなければ小窓で選んでもらう。返すのは {フォルダ名: フォルダ}、'download'、null（やめる）
+async function askDirs(names) {
+  const dirs = {};
+  for (const n of names) { const h = await readyDir(n, true); if (h) dirs[n] = h; }
+  if (names.every(n => dirs[n])) return dirs;
+  return new Promise(done => {
+    const dlg = $('dirDlg'), end = v => { dlg.onclose = null; dlg.close(); done(v); };
+    const draw = () => {
+      $('dirRows').innerHTML = names.map(n => `<div class="dlg-acts"><b style="flex:1">${n}</b>${dirs[n] ? '<span class="tag">選びました</span>' : `<button type="button" class="primary" data-dir="${n}">フォルダを選ぶ</button>`}</div>`).join('');
+      $('dirRows').querySelectorAll('[data-dir]').forEach(b => b.onclick = async () => {
+        const n = b.dataset.dir; $('dirErr').textContent = '';
+        try {
+          const h = await readyDir(n, true) || await window.showDirectoryPicker({ id: n === FORT ? 'fort' : 'energy', mode: 'readwrite' });
+          if (h.name.normalize('NFC') !== n) { $('dirErr').textContent = `「${h.name}」が選ばれました。「${n}」を選んでください`; return; }
+          await dirDb(n, h); dirs[n] = h;
+          if (names.every(x => dirs[x])) end(dirs); else draw();
+        } catch (e) { if (e.name !== 'AbortError') $('dirErr').textContent = 'フォルダを使えません：' + e.message; }
+      });
+    };
+    $('dirErr').textContent = ''; draw();
+    $('dirDown').onclick = () => end('download'); $('dirCancel').onclick = () => end(null); dlg.onclose = () => { if (!dlg.open) done(null); }; // Esc で閉じたとき。前に閉じた合図が遅れて届いても、開いている間は無視する
+    dlg.showModal();
+  });
+}
+// 同じ名前のファイルがあれば、新しい内容に置き換える
+async function writePdf(dir, file, blob) {
+  const w = await (await dir.getFileHandle(file, { create: true })).createWritable();
+  try { await w.write(blob); await w.close(); } catch (e) { try { await w.abort(); } catch (e2) {} throw e; }
+}
+
 // 1枚ずつPDFファイルにする（A4。画面の幅に関係なく同じ見た目にするため、幅を決めた入れ物に写して作る）
 async function savePdf(els) {
   if (!window.html2pdf) { alert('PDFの部品を読み込めませんでした。ネットにつないで開き直してください'); return; }
-  const btn = $('slipPdfAll'), label = btn.textContent;
-  btn.disabled = true;
+  const btn = $('slipPdfAll'), label = btn.textContent, count = {};
+  if (btn.disabled) return;
+  btn.disabled = true; $('slipMsg').textContent = '';
   try {
+    const dirs = canPickDir() ? await askDirs([...new Set(els.map(x => pdfFolder(x.dataset.biz)))].sort()) : 'download';
+    if (!dirs) return;
     for (let i = 0; i < els.length; i++) {
       btn.textContent = `PDFを作成中… ${i + 1}/${els.length}`;
       // 画面の位置・幅・スクロールに左右されないよう、写しを html2pdf にそのまま渡す（html2pdf が自分の入れ物で A4 幅に並べて画像にする）
@@ -383,9 +444,14 @@ async function savePdf(els) {
       let iw = maxW, ih = canvas.height * maxW / canvas.width;
       if (ih > maxH) { ih = maxH; iw = canvas.width * maxH / canvas.height; }
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (PW - iw) / 2, M, iw, ih);
-      pdf.save(els[i].dataset.file + '.pdf');
-      await new Promise(r => setTimeout(r, 400));
+      const file = els[i].dataset.file + '.pdf', to = pdfFolder(els[i].dataset.biz);
+      if (dirs === 'download') { pdf.save(file); await new Promise(r => setTimeout(r, 400)); }
+      else { await writePdf(dirs[to], file, pdf.output('blob')); count[to] = (count[to] || 0) + 1; }
     }
+    if (dirs !== 'download') $('slipMsg').textContent = '保存しました：' + Object.keys(count).map(k => `${k} ${count[k]}件`).join('、');
+  } catch (e) {
+    const n = Object.values(count).reduce((a, b) => a + b, 0);
+    $('slipMsg').textContent = ''; alert(`PDFの保存が途中で止まりました（${els.length}件のうち${n}件は保存済み）。もう一度押してください。\n${e.message}`);
   } finally { btn.disabled = false; btn.textContent = label; }
 }
 const fileName = s => String(s).replace(/[\\/:*?"<>|\s]+/g, '');
@@ -457,7 +523,7 @@ function noticeHtml(r, n) {
   const rows = n.lines.map((l, i) => `<tr><td>${i + 1}</td><td class="l">${esc(l.item || '報酬')}${l.edited ? '<span class="tag warn no-print">修正済み</span>' : ''}</td><td>${l.qty ? l.qty + (l.unit === 'h' ? ' h' : '') : '-'}</td><td>${l.price ? yen(l.price) : '-'}</td><td>${yen(l.amount)}</td><td class="l">${l.expense ? '非課税（実費立替）' : '10%（標準税率）'}</td></tr>`).join('');
   const taxNote = n.tax ? '' : '　※源泉徴収非該当';
   const file = fileName(`${r.ym}_${r.code || r.id}_${r.name}_支払通知書${splitBiz(state.month.rows).filter(x => x.id === r.id).length > 1 ? '_' + n.biz : ''}`);
-  return `<article class="slip notice" data-file="${esc(file)}">
+  return `<article class="slip notice" data-biz="${esc(n.biz)}" data-file="${esc(file)}">
     <div class="no-print slip-one">${canEdit(n.biz) && n.lines.every(l => l.key) ? '<button class="ghost sm" data-edit>編集</button> ' : ''}<button class="ghost sm" data-pdf>この1枚をPDF</button></div>
     ${editPanel(r, n.lines.map(l => ({ key: l.key, name: l.item || '報酬', amount: l.amount, edited: l.edited, orig: l.orig })), [], (r.removed || []).filter(x => (x.biz || '共通') === n.biz), n.biz)}
     <h1 class="nt">御 支 払 通 知 書</h1>
@@ -494,7 +560,7 @@ function slipHtml(r) {
   const att = r.att ? `<table class="tbl slip-t"><thead><tr><th>勤怠</th><th></th></tr></thead><tbody>
     <tr><td>出勤日数</td><td>${r.att.days} 日</td></tr><tr><td>勤務時間</td><td>${r.att.work} 時間</td></tr>
     <tr><td>残業時間</td><td>${r.att.ot} 時間</td></tr><tr><td>深夜時間</td><td>${r.att.night} 時間</td></tr><tr><td>休日時間</td><td>${r.att.hol} 時間</td></tr></tbody></table>` : '';
-  return `<article class="slip" data-file="${esc(fileName(`${r.ym}_${r.code || r.id}_${r.name}_給与明細`))}">
+  return `<article class="slip" data-biz="${esc(r.biz || '')}" data-file="${esc(fileName(`${r.ym}_${r.code || r.id}_${r.name}_給与明細`))}">
     <div class="no-print slip-one">${edits ? '<button class="ghost sm" data-edit>編集</button> ' : ''}<button class="ghost sm" data-pdf>この1枚をPDF</button></div>
     ${edits}
     <header><div><h1>${title}</h1><div class="muted">${ymJa(r.ym)}分　支給日 ${r.payDate.replace(/-/g, '/')}</div></div>
